@@ -15,20 +15,24 @@ type flowLoop struct {
 	in    map[int]bool // the steps that repeat
 	pad   float64
 	label string
-	frame [][2]float64 // empty when it would take in a step from outside
-	x, y  float64      // where the label starts, and its center line
-	last  int          // its last rank
+	frame [][2]float64
+	left  float64     // how far left the frame goes
+	x, y  float64     // where the label starts, and its center line
+	last  int         // its last rank
+	inner []*flowLoop // the framed ones inside it
+	depth int         // how many go around it
 }
 
 const (
 	loopPad   = 12.0
+	loopIn    = 8.0  // between its frame and one inside it
 	loopLabel = 22.0 // the label's row, over the first step
 	loopSize  = 12.5
 	loopIcon  = 18.0 // the arrow that goes around, before the label
 )
 
 // findLoops collects the steps between each arrow that goes back and where
-// it goes. findBacks has to have run.
+// it goes, with the loops that start among them. findBacks has to have run.
 func (f *flow) findLoops() (loops []*flowLoop) {
 	walk := func(from, stop int, next func(e *flowEdge) (at, to int)) map[int]bool {
 		seen := map[int]bool{from: true}
@@ -38,7 +42,7 @@ func (f *flow) findLoops() (loops []*flowLoop) {
 				continue
 			}
 			for _, e := range f.edges {
-				if at, to := next(e); !e.back && at == i && !seen[to] {
+				if at, to := next(e); at == i && !seen[to] {
 					seen[to] = true
 					todo = append(todo, to)
 				}
@@ -62,14 +66,6 @@ func (f *flow) findLoops() (loops []*flowLoop) {
 			}
 		}
 	}
-	for _, l := range loops {
-		l.pad = loopPad
-		for _, o := range loops {
-			if o != l && l.in[o.head] && len(o.in) < len(l.in) {
-				l.pad += 8 // it goes around another one
-			}
-		}
-	}
 	if len(loops) == 1 && f.round != "" {
 		loops[0].label = "Loop, round " + f.round
 	}
@@ -81,64 +77,143 @@ func (f *flow) findLoops() (loops []*flowLoop) {
 	return loops
 }
 
+// bySize are the loops, the inner ones first.
+func (f *flow) bySize() []*flowLoop {
+	all := slices.Clone(f.all)
+	slices.SortStableFunc(all, func(a, b *flowLoop) int { return len(a.in) - len(b.in) })
+	return all
+}
+
+// current is the innermost loop the work is in.
+func (f *flow) current() *flowLoop {
+	for _, l := range f.bySize() {
+		for i := range l.in {
+			if f.nodes[i].state == StatusActive {
+				return l
+			}
+		}
+	}
+	return nil
+}
+
+// framed picks the loops that get a frame, the inner ones first. Those that
+// have a step from outside on their right, or cross another, still have their
+// arrow.
+func (f *flow) framed() (out []*flowLoop) {
+	for _, l := range f.bySize() {
+		if f.blocked(l) || slices.ContainsFunc(out, l.crosses) {
+			continue
+		}
+		l.pad = loopPad
+		for _, o := range out {
+			if l.in[o.head] {
+				l.pad = math.Max(l.pad, o.pad+loopIn)
+				l.inner = append(l.inner, o)
+				o.depth++
+			}
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// blocked says whether a step from outside is to the right of one of l's.
+func (f *flow) blocked(l *flowLoop) bool {
+	for i := range l.in {
+		for j, n := range f.nodes {
+			if !l.in[j] && !n.dummy && n.rank == f.nodes[i].rank && n.x > f.nodes[i].x {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// crosses says whether l and o share steps without one being all in the other.
+func (l *flowLoop) crosses(o *flowLoop) bool {
+	both := 0
+	for i := range l.in {
+		if o.in[i] {
+			both++
+		}
+	}
+	return both > 0 && both < len(l.in) && both < len(o.in)
+}
+
 // frameLoop works out l's frame from where its steps are. It may reach
 // further left than the chart did.
 func (f *flow) frameLoop(r *renderer, l *flowLoop) {
 	head := f.nodes[l.head]
 	left := head.x - 12 - r.widthAt(l.label, loopSize, weightBold) - loopIcon - l.pad
 	right, bottom := math.Inf(-1), math.Inf(-1)
-	rowLeft := map[int]float64{}
 	for i := range l.in {
 		n := f.nodes[i]
 		left, right = math.Min(left, n.x-n.w/2-l.pad), math.Max(right, n.x+n.w/2+l.pad)
 		bottom = math.Max(bottom, n.y+n.h/2+l.pad)
-		if x, ok := rowLeft[n.rank]; !ok || n.x-n.w/2 < x {
-			rowLeft[n.rank] = n.x - n.w/2
-		}
 		l.last = max(l.last, n.rank)
 	}
 	for _, e := range f.edges {
-		if e.back && l.in[e.from] && l.in[e.to] {
-			right = math.Max(right, e.lane+math.Max(l.pad, r.widthAt(e.label, 12, weightRegular)/2+5+l.pad*0.6))
+		for _, i := range e.via { // a long arrow from inside, with its label
+			if n := f.nodes[i]; l.in[e.from] && n.rank <= l.last {
+				left, right = math.Min(left, n.x-n.w/2-loopIn), math.Max(right, n.x+n.w/2+loopIn)
+			}
+		}
+		if !e.back || !l.in[e.from] {
+			continue
+		}
+		reach := math.Inf(-1)
+		if l.in[e.to] {
+			reach = e.side*e.lane + loopPad
+			if !e.atStart {
+				reach = math.Max(reach, e.side*e.lane+r.pillWidth(e.label)/2+loopPad*0.6)
+			}
+		}
+		if e.from != e.to && e.label != "" && (e.atStart || !l.in[e.to]) {
+			n := f.nodes[e.from]
+			reach = math.Max(reach, e.side*n.x+n.w/2+labelStub+r.pillWidth(e.label)+loopIn)
+		}
+		if e.side < 0 {
+			left = math.Min(left, -reach)
+		} else {
+			right = math.Max(right, reach)
 		}
 	}
 	top := head.y - head.h/2 - l.pad - loopLabel
-	l.x, l.y = left+l.pad, top+l.pad*0.6+loopLabel/2
+	for _, o := range l.inner {
+		left, right = math.Min(left, o.left-loopIn), math.Max(right, o.frame[1][0]+loopIn)
+		bottom = math.Max(bottom, o.frame[2][1]+loopIn)
+	}
 	// Its left edge steps in where a step from outside is beside it.
+	l.left = left
 	edge := map[int]float64{}
 	for k := head.rank; k <= l.last; k++ {
 		edge[k] = left
+		in := right
+		for i := range l.in {
+			if n := f.nodes[i]; n.rank == k {
+				in = math.Min(in, n.x-n.w/2)
+			}
+		}
+		for i, n := range f.nodes {
+			if !l.in[i] && !n.dummy && n.rank == k && n.x < in && n.x+n.w/2+loopIn > left {
+				edge[k] = math.Max(edge[k], (n.x+n.w/2+in)/2)
+			}
+		}
 	}
-	for i, n := range f.nodes {
-		if l.in[i] || n.dummy || n.rank < head.rank || n.rank > l.last || n.x+n.w/2 < left || n.x-n.w/2 > right {
-			continue
-		}
-		x, ok := rowLeft[n.rank]
-		if ok && n.x > x {
-			l.frame = nil
-			return
-		}
-		if !ok {
-			x = right
-		}
-		edge[n.rank] = math.Max(edge[n.rank], (n.x+n.w/2+x)/2)
-	}
-	row := func(k int) (y float64) { // the middle of the gap under rank k
-		a, b := math.Inf(-1), math.Inf(1)
+	under := func(k int) float64 { // just below what's in rank k
+		y := math.Inf(-1)
 		for _, n := range f.nodes {
 			if !n.dummy && n.rank == k {
-				a = math.Max(a, n.y+n.h/2)
-			}
-			if !n.dummy && n.rank == k+1 {
-				b = math.Min(b, n.y-n.h/2)
+				y = math.Max(y, n.y+n.h/2)
 			}
 		}
-		return (a + b) / 2
+		return y + flowGapY/2
 	}
+	l.x, l.y = edge[head.rank]+math.Min(loopPad, math.Max(6, head.x-12-r.widthAt(l.label, loopSize, weightBold)-loopIcon-edge[head.rank])), top+l.pad*0.6+loopLabel/2
 	l.frame = [][2]float64{{edge[head.rank], top}, {right, top}, {right, bottom}, {edge[l.last], bottom}}
 	for k := l.last - 1; k >= head.rank; k-- {
 		if edge[k] != edge[k+1] {
-			l.frame = append(l.frame, [2]float64{edge[k+1], row(k)}, [2]float64{edge[k], row(k)})
+			l.frame = append(l.frame, [2]float64{edge[k+1], under(k)}, [2]float64{edge[k], under(k)})
 		}
 	}
 }
@@ -152,39 +227,25 @@ func (l *flowLoop) outline(x0, y0 float64) [][2]float64 {
 	return soft(pts, 11)
 }
 
-// running says whether the work is inside l.
-func (l *flowLoop) running(f *flow) bool {
-	for i := range l.in {
-		if f.nodes[i].state == StatusActive {
-			return true
-		}
-	}
-	return false
-}
-
 // loopPanel paints what's behind l.
 func (r *renderer) loopPanel(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
-	if len(l.frame) > 0 {
-		p := r.path(img)
-		p.poly(l.outline(x0, y0))
-		if l.running(f) {
-			p.fill(r.tint(0.05))
-		} else {
-			p.fill(r.gray(0.04))
-		}
+	p := r.path(img)
+	p.poly(l.outline(x0, y0))
+	if l == f.current() {
+		p.fill(r.tint(0.05))
+	} else {
+		p.fill(r.gray(0.04 + 0.03*float64(l.depth)))
 	}
 }
 
 // drawLoop draws l's frame and label, stronger while the work is inside it.
 func (r *renderer) drawLoop(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
 	line, text := r.gray(0.3), r.gray(0.65)
-	if l.running(f) {
+	if l == f.current() {
 		line, text = r.tint(0.45), r.pal.ink()
 	}
-	if len(l.frame) > 0 {
-		pts := l.outline(x0, y0)
-		r.stroke(img, line, 0.6, append(pts, pts[0], pts[1])...)
-	}
+	pts := l.outline(x0, y0)
+	r.stroke(img, line, 0.3, append(pts, pts[0], pts[1])...)
 	// An arrow that goes around.
 	const rad = 5.0
 	cx, cy := x0+l.x+rad, y0+l.y

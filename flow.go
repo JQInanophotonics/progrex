@@ -44,6 +44,8 @@ type flowEdge struct {
 	back     bool
 	via      []int // the dummies it runs through
 	lane     float64
+	side     float64 // an arrow back runs on the right (1) or the left (-1)
+	atStart  bool    // its label is where it starts, not halfway up
 }
 
 type flow struct {
@@ -54,8 +56,9 @@ type flow struct {
 	ox, oy, k float64
 	// The arrows followed so far, as "A>B"; nil when nobody kept track.
 	trail []string
-	loops []*flowLoop
-	round string // which round its loop is on, if it's known
+	all   []*flowLoop
+	loops []*flowLoop // those with a frame
+	round string      // which round its loop is on, if it's known
 	// Or else the round of each loop, by the step it goes back to.
 	rounds map[string]int
 }
@@ -151,7 +154,8 @@ func (f *flow) setStep(steps map[string]Status, id string) {
 
 // advance makes node id the running one, and keeps the arrows followed to get
 // there: those out of the steps that are done, and the one into id. A jump
-// without an arrow leaves none.
+// without an arrow leaves none. The one that went back to start a round stays
+// until that round passes the step it came from.
 func (f *flow) advance(l *List, id string) {
 	if l.Steps == nil {
 		l.Steps = map[string]Status{}
@@ -177,10 +181,17 @@ func (f *flow) advance(l *List, id string) {
 	f.endRound(l, from, id)
 	f.setStep(l.Steps, id)
 	states := f.edgeStates() // as it was
+	loops := f.findLoops()
 	l.Trail = nil
 	for i, e := range f.edges {
 		a, b := f.nodes[e.from].id, f.nodes[e.to].id
-		if states[i] == edgeFollowed && l.Steps[a] == StatusDone || a == from && b == id {
+		kept := l.Steps[a] == StatusDone
+		if e.back {
+			kept = !kept && slices.ContainsFunc(loops, func(lp *flowLoop) bool {
+				return lp.head == e.to && b != id && slices.ContainsFunc(f.nodes, func(n *flowNode) bool { return n.id == id && lp.in[slices.Index(f.nodes, n)] })
+			})
+		}
+		if states[i] == edgeFollowed && kept || a == from && b == id {
 			if t := a + ">" + b; !slices.Contains(l.Trail, t) {
 				l.Trail = append(l.Trail, t)
 			}
@@ -463,7 +474,7 @@ func (f *flow) layout(r *renderer) {
 		}
 	}
 	f.findBacks()
-	f.loops = f.findLoops()
+	f.all = f.findLoops()
 	f.arrange(r)
 }
 
@@ -512,6 +523,9 @@ func (f *flow) arrange(r *renderer) {
 		prev := e.from
 		for k := f.nodes[e.from].rank + 1; k < f.nodes[e.to].rank; k++ {
 			f.nodes = append(f.nodes, &flowNode{dummy: true, rank: k, w: 6})
+			if len(e.via) == 0 { // its label goes here, clear of the steps beside it
+				f.nodes[len(f.nodes)-1].w = math.Max(6, r.pillWidth(e.label))
+			}
 			e.via = append(e.via, len(f.nodes)-1)
 			links = append(links, link{prev, len(f.nodes) - 1})
 			prev = len(f.nodes) - 1
@@ -581,30 +595,39 @@ func (f *flow) arrange(r *renderer) {
 				rk = ranks[len(ranks)-1-k]
 			}
 			// Isotonic regression: the closest positions that don't overlap.
-			type block struct{ sum, n float64 }
+			type block struct {
+				sum, n float64
+				steps  int
+			}
 			var bl []block
 			off := make([]float64, len(rk))
 			for q := range rk {
 				if q > 0 {
 					off[q] = off[q-1] + (f.nodes[rk[q-1]].w+f.nodes[rk[q]].w)/2 + flowGapX
 				}
-				bl = append(bl, block{want(rk[q]) - off[q], 1})
+				bl = append(bl, block{(want(rk[q]) - off[q]) * float64(max(1, len(near[rk[q]]))), float64(max(1, len(near[rk[q]]))), 1})
 				for len(bl) > 1 && bl[len(bl)-2].sum/bl[len(bl)-2].n > bl[len(bl)-1].sum/bl[len(bl)-1].n {
 					l := bl[len(bl)-1]
 					bl = bl[:len(bl)-1]
 					bl[len(bl)-1].sum += l.sum
 					bl[len(bl)-1].n += l.n
+					bl[len(bl)-1].steps += l.steps
 				}
 			}
 			q := 0
 			for _, b := range bl {
-				for c := 0; c < int(b.n); c++ {
+				for c := 0; c < b.steps; c++ {
 					f.nodes[rk[q]].x = b.sum/b.n + off[q]
 					q++
 				}
 			}
 		}
 	}
+	for _, e := range f.edges {
+		e.side = f.backSide(e)
+	}
+	f.loops = f.framed()
+	f.makeRoom(ranks)
 	y := 0.0
 	for _, l := range f.loops {
 		if f.nodes[l.head].rank == 0 {
@@ -642,40 +665,67 @@ func (f *flow) arrange(r *renderer) {
 		}
 	}
 	f.h = y
-	// Lanes for the arrows that go back, on the right, shortest inside.
+	// Lanes for the arrows that go back, the inner loops' first: each clear of
+	// the steps, labels, lanes and frames it passes. They're worked out as if
+	// they were all on the right.
 	var backs []*flowEdge
 	for _, e := range f.edges {
 		if e.back {
 			backs = append(backs, e)
 		}
 	}
-	slices.SortFunc(backs, func(a, b *flowEdge) int {
-		return (f.nodes[a.from].rank - f.nodes[a.to].rank) - (f.nodes[b.from].rank - f.nodes[b.to].rank)
-	})
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, n := range f.nodes {
 		lo, hi = math.Min(lo, n.x-n.w/2), math.Max(hi, n.x+n.w/2)
 	}
-	for i, e := range backs {
-		a, b := f.nodes[e.to].rank, f.nodes[e.from].rank
-		e.lane = math.Inf(-1)
-		for _, n := range f.nodes {
-			if n.rank >= a && n.rank <= b {
-				e.lane = math.Max(e.lane, n.x+n.w/2+flowLane)
+	var laid []*flowEdge
+	for _, l := range f.bySize() {
+		var own []*flowEdge
+		for _, e := range backs {
+			if e.to == l.head {
+				own = append(own, e)
 			}
 		}
-		for _, o := range backs[:i] {
-			if f.nodes[o.to].rank <= b && f.nodes[o.from].rank >= a {
-				e.lane = math.Max(e.lane, o.lane+flowLane)
+		slices.SortStableFunc(own, func(a, b *flowEdge) int { return f.nodes[a.from].rank - f.nodes[b.from].rank })
+		for _, e := range own {
+			e.atStart = len(backs) > 1 && e.from != e.to && e.label != ""
+			a, b := f.nodes[e.to].rank, f.nodes[e.from].rank
+			lane := math.Inf(-1)
+			for _, n := range f.nodes {
+				if n.rank >= a && n.rank <= b {
+					lane = math.Max(lane, e.side*n.x+n.w/2+flowLane)
+				}
 			}
+			for _, o := range backs {
+				if from := f.nodes[o.from]; o.side == e.side && from.rank >= a && from.rank <= b && len(backs) > 1 && o.from != o.to {
+					lane = math.Max(lane, e.side*from.x+from.w/2+labelStub+r.pillWidth(o.label)+flowLane*0.7)
+				}
+			}
+			for _, o := range laid {
+				if o.side == e.side && f.nodes[o.to].rank <= b && f.nodes[o.from].rank >= a {
+					lane = math.Max(lane, e.side*o.lane+flowLane*0.8)
+				}
+			}
+			for _, o := range f.loops {
+				if len(o.frame) > 0 && f.nodes[o.head].rank <= b && o.last >= a {
+					edge := o.frame[1][0]
+					if e.side < 0 {
+						edge = -o.left
+					}
+					lane = math.Max(lane, edge+loopIn+2)
+				}
+			}
+			e.lane = e.side * lane
+			reach := lane + 4
+			if !e.atStart {
+				reach = lane + r.pillWidth(e.label)/2 + 3
+			}
+			lo, hi = math.Min(lo, e.side*reach), math.Max(hi, e.side*reach)
+			laid = append(laid, e)
 		}
-		hi = math.Max(hi, e.lane+r.widthAt(e.label, 12, weightRegular)/2+8)
-	}
-	for _, l := range f.loops {
-		f.frameLoop(r, l)
-		lo = math.Min(lo, l.x-l.pad)
-		for _, p := range l.frame {
-			lo, hi, f.h = math.Min(lo, p[0]), math.Max(hi, p[0]), math.Max(f.h, p[1])
+		if slices.Contains(f.loops, l) {
+			f.frameLoop(r, l)
+			lo, hi, f.h = math.Min(lo, l.left), math.Max(hi, l.frame[1][0]), math.Max(f.h, l.frame[2][1])
 		}
 	}
 	for _, n := range f.nodes {
@@ -691,6 +741,68 @@ func (f *flow) arrange(r *renderer) {
 		e.lane -= lo
 	}
 	f.w = hi - lo
+}
+
+// labelStub is how much of an arrow shows before a label at its start.
+const labelStub = 10.0
+
+// pillWidth is how wide an arrow's label is with what's around it.
+func (r *renderer) pillWidth(label string) float64 {
+	if label == "" {
+		return 0
+	}
+	return r.widthAt(label, 12, weightRegular) + 10
+}
+
+// makeRoom moves the steps to the left of a loop a little further out, when
+// that lets its frame be a plain box.
+func (f *flow) makeRoom(ranks [][]int) {
+	for _, l := range f.loops {
+		left := math.Inf(1)
+		for i := range l.in {
+			left = math.Min(left, f.nodes[i].x-f.nodes[i].w/2-l.pad)
+		}
+		for _, rk := range ranks {
+			first := slices.IndexFunc(rk, func(i int) bool { return l.in[i] })
+			if first < 1 {
+				continue
+			}
+			n := f.nodes[rk[first-1]]
+			if by := n.x + n.w/2 + loopIn + 0.5 - left; by > 0 && by < 60 {
+				for _, i := range rk[:first] {
+					f.nodes[i].x -= by
+				}
+			}
+		}
+	}
+}
+
+// backSide is the side an arrow back runs on: the right, unless it would go
+// through a step beside the ones it joins and the left is free.
+func (f *flow) backSide(e *flowEdge) float64 {
+	free := func(side float64) bool {
+		for _, i := range []int{e.from, e.to} {
+			for j, n := range f.nodes {
+				if j != i && !n.dummy && n.rank == f.nodes[i].rank && (n.x-f.nodes[i].x)*side > 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if !free(1) && free(-1) {
+		return -1
+	}
+	return 1
+}
+
+// sidePort is where an arrow back meets n's side, dy above its middle.
+func (n *flowNode) sidePort(side, dy float64) (float64, float64) {
+	w := n.w / 2
+	if n.shape == shapeDiamond {
+		w *= 1 - dy/(n.h/2)
+	}
+	return n.x + side*w, n.y - dy
 }
 
 // port is where an arrow meets n's bottom (or top) edge when it's headed for x.
@@ -729,19 +841,22 @@ func (r *renderer) gray(t float64) color.RGBA {
 }
 
 func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
-	slices.SortFunc(f.loops, func(a, b *flowLoop) int { return len(b.in) - len(a.in) })
-	for _, l := range f.loops { // all of them first, so none hides another's frame
+	loops := slices.Clone(f.loops)
+	slices.Reverse(loops) // the outer ones first
+	for _, l := range loops {
 		r.loopPanel(img, f, l, x0, y0)
 	}
 	for _, l := range f.loops {
 		r.drawLoop(img, f, l, x0, y0)
 	}
-	done := r.pal.good()
+	done, again := r.pal.good(), r.pal.bad()
 	pill := func(s string, cx, cy float64, at edgeState, back bool) {
 		w := r.widthAt(s, 12, weightRegular)
 		fill, text := r.gray(0.13), r.gray(0.8)
 		switch {
-		case back && at != edgeAhead:
+		case back && at == edgeFollowed:
+			fill, text = r.solid(again, 0.18), again
+		case back && at == edgeNext:
 			fill, text = r.solid(r.pal.accent, 0.18), r.pal.ink()
 		case at == edgeFollowed:
 			fill, text = r.solid(done, 0.2), done
@@ -762,13 +877,13 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		col  color.RGBA
 		path *pathBuilder
 	}{
-		edgeAhead:    {0.6, r.gray(0.36), r.path(img)},
-		edgeNext:     {0.9, r.pal.accent, r.path(img)},
-		edgeFollowed: {1.2, done, r.path(img)},
-		// The same three for arrows that go back, in the running loop's blue.
-		edgeFollowed + 1 + edgeAhead:    {0.6, r.gray(0.36), r.path(img)},
-		edgeFollowed + 1 + edgeNext:     {0.9, r.pal.accent, r.path(img)},
-		edgeFollowed + 1 + edgeFollowed: {1.2, r.pal.accent, r.path(img)},
+		edgeAhead:    {0.85, r.gray(0.48), r.path(img)},
+		edgeNext:     {1.1, r.pal.accent, r.path(img)},
+		edgeFollowed: {1.3, done, r.path(img)},
+		// The same three for arrows that go back: red once it had to.
+		edgeFollowed + 1 + edgeAhead:    {0.85, r.gray(0.48), r.path(img)},
+		edgeFollowed + 1 + edgeNext:     {1.1, r.pal.accent, r.path(img)},
+		edgeFollowed + 1 + edgeFollowed: {1.3, again, r.path(img)},
 	}
 	states := f.edgeStates()
 	var at edgeState
@@ -801,17 +916,28 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		lines = kinds[k].path
 		a, b := f.nodes[e.from], f.nodes[e.to]
 		if e.back {
-			rad := 12.0
-			ax, ay, bx, by, lx := x0+a.x+a.w/2, y0+a.y, x0+b.x+b.w/2, y0+b.y, x0+e.lane
+			rad, up, s := 12.0, 0.0, e.side
+			for _, o := range f.edges { // apart from one that leaves there
+				if o.back && o.from == e.to && o.to != o.from && o.side == s && e.from != e.to {
+					up = 9
+				}
+			}
+			ax, ay := a.sidePort(s, 0)
+			bx, by := b.sidePort(s, up)
+			ax, ay, bx, by, lx := x0+ax, y0+ay, x0+bx, y0+by, x0+e.lane
 			if e.from == e.to {
 				rad, ay, by = 8, ay+8, by-8
 			}
-			pts := [][2]float64{{ax - 0.8, ay}}
-			pts = append(pts, bezier([2]float64{lx - rad, ay}, [2]float64{lx - rad*0.4, ay}, [2]float64{lx, ay - rad*0.4}, [2]float64{lx, ay - rad})...)
-			pts = append(pts, bezier([2]float64{lx, by + rad}, [2]float64{lx, by + rad*0.4}, [2]float64{lx - rad*0.4, by}, [2]float64{lx - rad, by})...)
-			pts = append(pts, [2]float64{bx + 6.5, by})
-			draw(pts, e.label, lx, (ay+by)/2)
-			lines.poly2(arrowShape(bx+1.5, by, -1, 0))
+			pts := [][2]float64{{ax - s*0.8, ay}}
+			pts = append(pts, bezier([2]float64{lx - s*rad, ay}, [2]float64{lx - s*rad*0.4, ay}, [2]float64{lx, ay - rad*0.4}, [2]float64{lx, ay - rad})...)
+			pts = append(pts, bezier([2]float64{lx, by + rad}, [2]float64{lx, by + rad*0.4}, [2]float64{lx - s*rad*0.4, by}, [2]float64{lx - s*rad, by})...)
+			pts = append(pts, [2]float64{bx + s*6.5, by})
+			if e.atStart {
+				draw(pts, e.label, ax+s*(labelStub+r.pillWidth(e.label)/2), ay)
+			} else {
+				draw(pts, e.label, lx, (ay+by)/2)
+			}
+			lines.poly2(arrowShape(bx+s*1.5, by, -s, 0))
 			continue
 		}
 		stops := append([]int{e.from}, append(slices.Clone(e.via), e.to)...)
@@ -828,11 +954,21 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 			if !q.dummy {
 				qy -= 6.5 // where its head starts
 			}
+			end := qy
+			for _, l := range f.loops { // straight down past the loop's label
+				if l.head == stops[i+1] && !l.in[e.from] {
+					qy = math.Min(qy, l.frame[0][1])
+				}
+			}
 			m := (py + qy) / 2
 			pts = append(pts, bezier([2]float64{x0 + px, y0 + py}, [2]float64{x0 + px, y0 + m}, [2]float64{x0 + qx, y0 + m}, [2]float64{x0 + qx, y0 + qy})...)
 			if i == 0 {
 				lx, ly = x0+(px+qx)/2, y0+m
+				if q.dummy {
+					lx, ly = x0+qx, y0+qy
+				}
 			}
+			pts = append(pts, [2]float64{x0 + qx, y0 + end})
 		}
 		draw(pts, e.label, lx, ly)
 		end := pts[len(pts)-1]

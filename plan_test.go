@@ -106,7 +106,7 @@ func TestTrail(t *testing.T) {
 		t.Errorf("going back: %s", got)
 	}
 	do("C")
-	if got := strings.Join(l.Trail, " "); got != "A>B B>C" {
+	if got := strings.Join(l.Trail, " "); got != "A>B B>C F>B" {
 		t.Errorf("after going back: %s", got)
 	}
 	do("C") // again changes nothing
@@ -119,7 +119,7 @@ func TestTrail(t *testing.T) {
 		a, b := f.nodes[f.edges[i].from].id, f.nodes[f.edges[i].to].id
 		want := edgeAhead
 		switch {
-		case a+b == "AB" || a+b == "BC":
+		case a+b == "AB" || a+b == "BC" || a+b == "FB":
 			want = edgeFollowed
 		case a == "C":
 			want = edgeNext

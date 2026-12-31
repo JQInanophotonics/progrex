@@ -132,7 +132,7 @@ each time you go back with `progrex step`, so step through every round. That giv
 no results, though: when each round gives a number, declare the loop.
 
 When the work repeats (measure, adjust, measure again), mark its group as a
-loop. The graph frames the steps that repeat and says which round it's on, and the
+loop. The graph puts a box around the steps that repeat and says which round it's on, and the
 pane lists the rounds. If the plan has a flowchart, draw the arrow that goes back
 in it; if not, the group's own items are drawn as a graph.
 
@@ -207,9 +207,10 @@ when you start unrelated work (then `clear` and `set` the new list instead).
 - `progrex show` takes 30% of your pane (a 70/30 split). `--below` splits
   downward; `--ratio PCT` sets another share.
 - Colors follow the Rex theme (its background, text, blue, green, and red) and
-  update when the user switches themes. Blue is what's running, green is done
-  or better, red is worse. `--theme light` or `--theme dark`
-  pins the original design's colors instead.
+  update when the user switches themes. Blue is what's running and the
+  arrows it could take next, green is done, better, or the path taken, and red is
+  worse or the arrow that sent you back. `--theme light` or `--theme dark` pins
+  the original design's colors instead.
 - `progrex render -o /path/list.png` writes a PNG of the list, which you can
   read to check what the user sees.
 - `progrex set --json` accepts `{"groups":[{"title":"...","items":[{"text":"...","status":"pending|active|done"}]}]}`.
