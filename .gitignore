@@ -1,0 +1,4 @@
+/progrex
+*.tmp
+mise.toml
+/.gopath/
