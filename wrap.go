@@ -28,7 +28,7 @@ func (r *renderer) wrapList(l *List, right float64) bool {
 		for ii := range l.Groups[gi].Items {
 			it := &l.Groups[gi].Items[ii]
 			switch it.kind {
-			case kindPass, kindFile:
+			case kindPass, kindFile, kindBar:
 				it.lines = nil // one line, cut to fit
 			case kindNote:
 				it.lines = r.wrapText(it.Text, right-marginLeft-indent-noteX, false)

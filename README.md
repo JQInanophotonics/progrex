@@ -3,12 +3,13 @@
 See what your coding agent is doing, live, in a [Rex](https://superlogical.com) pane beside it.
 
 <p align="center">
-  <img src="docs/progrex-light.png" width="380" alt="Progrex in Catppuccin Latte. From top to bottom: the plan folded to one line, its flowchart with the running step in blue inside a box that says round 4 of 10 and a red arrow going back to it, the results of each round, a todo with a part for each step, and the changed files.">
-  <img src="docs/progrex-dark.png" width="380" alt="The same pane in Catppuccin Frappe, a dark theme.">
+  <img src="docs/progrex-light.png" width="380" alt="Progrex in Catppuccin Latte. From top to bottom: the plan folded to one line, its flowchart with the running step in blue inside a box that says round 4 of 10 and a red arrow going back to it, a todo with a part for each step, and the changed files.">
+  <img src="docs/progrex-dark.png" width="380" alt="The same pane in Catppuccin Frappe, a dark theme, after pressing enter on the running step. A card shows its todo, then the page load time after each round: 910, 640 and 655 ms, and the fourth round running.">
 </p>
 
 <p align="center"><em>Progrex takes its colors from your Rex theme and changes with it. Shown here in Catppuccin Latte
-and Catppuccin Frappe.</em></p>
+and Catppuccin Frappe. On the right, <code>enter</code> on the running step shows its todo and the
+result of each round.</em></p>
 
 You give an agent a long job. Progrex shows its plan, which step it is on, how
 many times it has gone around the loop and whether that helped, and which files
@@ -26,9 +27,14 @@ it changed. You don't have to scroll back through the transcript to find out.
 | --- | --- |
 | **Plan** | The agent's plan, a Markdown file. Press `enter` to read all of it. |
 | **Graph** | The plan's flowchart: the running step, the path taken so far, and a box around each loop, one inside the other when they nest. |
-| **Loop** | One line per round, as soon as a loop in the graph starts. If the agent said what number it's improving: what changed, the result, and whether it was better or worse. |
-| **Todo** | What there is to do, with a part for each step of the graph. The parts start folded; press `enter` on a step to see its own right there in the graph. |
+| **Todo** | What there is to do, with a part for each step of the graph. The parts start folded. |
 | **Changed files** | Files that differ from the last commit. Click one to see its diff. |
+
+Press `enter` on a step of the graph to see its todo right there. If the step is
+in a loop, you also see how the loop is going: what number it's improving and the
+goal, a bar with the result of each round, and what changed in each one. In the
+bar, gray is the first round, green is better, red is worse, blue is running now,
+and the empty blocks are the rounds left.
 
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
@@ -92,7 +98,7 @@ Click the pane first, or move to it. The keys are Neovim's.
 | `]]` / `[[` | next / previous section |
 | `j` / `k` | down / up: sections, the graph's steps, files |
 | `h` / `l` | the step to the left / right, in the graph |
-| `enter` | on a step, show its todo, and again to close it; on Plan, open the whole plan; on a file, open its diff; elsewhere, fold |
+| `enter` | on a step, show its todo and its loop's results, and again to close it; on Plan, open the whole plan; on a file, open its diff; elsewhere, fold |
 | `za`, `zo`, `zc`, `zR`, `zM` | fold or unfold, open, close, open all, close all |
 | `gg` / `G`, `ctrl-d` / `ctrl-u` | top / bottom, half a page down / up |
 | `/`, then `n` / `N` | search, next / previous match |
@@ -118,20 +124,20 @@ flowchart TD
   C -->|yes| D[Write it up]
 ```
 EOF
-progrex step B                  # the agent is on this step now
+progrex loop B 1/10 --measure "Page load time" --unit ms --lower --goal "below 300"
 
-progrex set <<'EOF'             # each step's todo, and a loop with its goal
+progrex set <<'EOF'             # each step's todo
 # Profile the page {step A}
 - [x] Record a trace
 
 # Change one thing {step B}
 - [~] Split the gallery script
 - [ ] Load the images when they show
-
-# Page speed {loop 1/10 | Page load time | ms | lower | below 300}
 EOF
-progrex round "Baseline" 910    # a round ended, with this result
+progrex step B                  # the agent is on this step now
 progrex show
+progrex step C
+progrex step B --result 910 --note "Baseline"   # back around: how the round went
 ````
 
 `progrex help` lists every command. The numbers in the screenshots are made up.

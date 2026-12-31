@@ -70,14 +70,14 @@ func TestRoundRows(t *testing.T) {
 		got = append(got, strings.Join([]string{it.Text, it.right, it.verdict}, "|"))
 		ids[it.ID] = true
 	}
-	want := []string{"Hiss level, in dB||", "Lower is better · goal: below −40||", "Fit||running",
-		"Longer averaging|-24.3|worse", "Lower the gain|−24.5|best", "Baseline|−21.0|start"}
+	want := []string{"Hiss level (dB)||", "Goal: below −40 dB, lower is better||", "||", "Fit||running",
+		"Longer averaging|-24.3 dB|worse", "Lower the gain|−24.5 dB|best", "Baseline|−21.0 dB|start"}
 	if !slices.Equal(got, want) || len(ids) != len(want) {
 		t.Errorf("rows = %q, ids %v", got, ids)
 	}
 	g.Loop.Pass = 3 // round 3 was the last
-	if n := len(g.roundRows(-1000)); n != 5 {
-		t.Errorf("a finished loop has %d rows, want 5", n)
+	if n := len(g.roundRows(-1000)); n != 6 {
+		t.Errorf("a finished loop has %d rows, want 6", n)
 	}
 }
 

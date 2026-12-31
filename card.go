@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// A step's todo opens as a card at the step, over the graph, so that looking
+// A step's todo, or a loop's rounds, opens as a card at the step, over the graph, so that looking
 // at it doesn't leave the graph.
 type card struct {
 	x0, y0, x1, y1 float64
@@ -35,25 +35,48 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 		return c, false
 	}
 	st := all[i]
-	const around = 2*cardPad + textX + dotsGap + dotsW
-	most, w := right-marginLeft-around, 120.0
 	c.items = slices.Clone(st.step.tasks)
-	if len(c.items) == 0 {
+	if len(c.items) == 0 && len(st.step.rounds) == 0 {
 		c.items = []Item{{Text: "No todo for this step", kind: kindNote}}
 	}
+	if len(c.items) > 0 && len(st.step.rounds) > 0 { // apart from the todo
+		c.items = append(c.items, Item{kind: kindGap})
+	}
+	c.items = append(c.items, st.step.rounds...)
+	most, w := right-marginLeft-2*cardPad, 120.0
 	tall := cardPad - 2
 	for i := range c.items {
 		it := &c.items[i]
-		it.lines = r.wrapText(it.Text, most, true)
-		lines, _ := itemLines(it)
-		for _, line := range lines {
-			w = math.Max(w, r.textWidth(line, true, 0))
+		it.lines = nil
+		pitch, half := cardPitch, cardPitch/2
+		switch it.kind {
+		case kindGap:
+			pitch = 13
+		case kindBar:
+			pitch, half = 30, 13
+			w = math.Max(w, float64(len(it.bar))*36)
+		case kindPass:
+			pitch, half = 20, 10
+			w = math.Max(w, textX+r.textWidth(it.Text, false, 0)+16+r.textWidth(it.right, true, 0)+wordW)
+		default:
+			around := textX + dotsGap + dotsW
+			if it.kind == kindNote {
+				around = 2 * noteX
+				if len(st.step.rounds) > 0 || len(c.items) > 1 {
+					pitch, half = 18, 9
+				}
+			}
+			it.lines = r.wrapText(it.Text, most-around, true)
+			lines, _ := itemLines(it)
+			for _, line := range lines {
+				w = math.Max(w, r.textWidth(line, true, 0)+around)
+			}
 		}
-		c.rows = append(c.rows, tall+cardPitch/2)
-		tall += cardPitch + it.textExtra()
+		c.rows = append(c.rows, tall+half)
+		tall += pitch + it.textExtra()
 	}
 	tall += cardPad
-	w = math.Min(w, most) + around
+	w = math.Min(w, most) + 2*cardPad
 	c.x0 = math.Max(marginLeft, math.Min(st.x-w/2, right-w))
 	c.x1 = c.x0 + w
 	// Under the step, or over it when that's past the end of the list.
@@ -76,11 +99,19 @@ func (r *renderer) drawCard(img *image.RGBA, c card, dy float64) {
 	r.fillRoundRect(img, c.x0, c.y0+dy, c.x1, c.y1+dy, 9, fill)
 	r.fillRing(img, roundRect(c.x0, c.y0+dy, c.x1, c.y1+dy, 9), roundRect(c.x0+1.8, c.y0+dy+1.8, c.x1-1.8, c.y1+dy-1.8, 7.2), r.pal.accent)
 	for i := range c.items {
-		if c.items[i].kind == kindNote {
-			r.noteRow(img, &c.items[i], c.x0+cardPad, c.x1-cardPad, c.rows[i]+dy, nil)
-			continue
+		it, left, right, cy := &c.items[i], c.x0+cardPad, c.x1-cardPad, c.rows[i]+dy
+		switch it.kind {
+		case kindNote:
+			r.noteRow(img, it, left, right, cy, nil)
+		case kindGap: // a line across
+			r.stroke(img, r.pal.divider, 0.4, [2]float64{left, cy - 7}, [2]float64{right, cy - 7})
+		case kindBar:
+			r.barRow(img, it, left, right, cy)
+		case kindPass:
+			r.passRow(img, it, left, right, cy, nil)
+		default:
+			r.item(img, it, left, right, cy, nil)
 		}
-		r.item(img, &c.items[i], c.x0+cardPad, c.x1-cardPad, c.rows[i]+dy, nil)
 	}
 	r.hint(img, "enter: close", (c.x0+c.x1)/2, c.y1+dy+2)
 }

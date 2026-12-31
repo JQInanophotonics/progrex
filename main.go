@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -56,7 +55,11 @@ Graphs and loops
                                 one set ran in)
   plan FILE|-|off               show the full plan, a Markdown file (or - to read it from stdin):
                                 text, lists, tables, and Mermaid flowcharts
-  step ID|TEXT|done|reset       where the work is in the plan's flowchart
+  step ID|TEXT|done|reset       where the work is in the plan's flowchart. When that ends a round of
+                                a loop, give its result: --result NUMBER|none [--note CHANGE]
+                                [--better|--worse|--same]
+  loop STEP --measure WHAT --unit UNIT --lower|--higher [--goal GOAL]
+  loop STEP --no-number         what the flowchart's loop back to STEP improves, if it has a number
 
 In the pane
   ]] [[        the next or previous title          j k    the next or previous title, step or file
@@ -86,7 +89,7 @@ Settings: $PROGREX_FONT and $PROGREX_FONT_BOLD (font files), $PROGREX_SCALE, $XD
 show passes them to the viewer pane.
 `
 
-var version = "0.1.3"
+var version = "0.1.4"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -120,9 +123,13 @@ func remind(l *List) {
 		fmt.Fprintln(os.Stderr, "progrex: no todo for step", strings.Join(missing, ", ")+
 			". To add one, give its group the step's ID: # Title {step ID}")
 	}
-	if !l.hasLoop() && slices.ContainsFunc(l.charts(), func(b block) bool { b.flow.findBacks(); return len(b.flow.findLoops()) > 0 }) {
-		fmt.Fprintln(os.Stderr, "progrex: the plan's flowchart has a loop. Its rounds are counted when you go back with progrex step. "+
-			"If each round gives a number, say what it is so the user sees the results: # Title {loop 1/MAX | WHAT | UNIT | lower or higher | GOAL}, then progrex round CHANGE RESULT after each")
+	if loops := l.unexplained(); !l.hasLoop() && len(loops) > 0 {
+		var at []string
+		for _, n := range loops {
+			at = append(at, n.id+" ("+n.text+")")
+		}
+		fmt.Fprintf(os.Stderr, "progrex: the user wants to see the result of each round, and nothing says yet what number the loop back to %s improves. For each: "+howToMeasure+
+			", or progrex loop %s --no-number. Then progrex step asks for the result when a round ends: --result NUMBER --note \"what changed\"\n", strings.Join(at, ", "), loops[0].id, loops[0].id)
 	}
 	if unknown := l.unknownSteps(); len(unknown) > 0 {
 		fmt.Fprintln(os.Stderr, "progrex: the plan's flowchart has no step", strings.Join(unknown, ", "))
@@ -382,7 +389,12 @@ func run(args []string) error {
 		lower := fs.Bool("lower", false, "lower is better")
 		higher := fs.Bool("higher", false, "higher is better")
 		goal := fs.String("goal", "", "when to stop, such as \"below -40\"")
-		if err := fs.Parse(args[2:]); err != nil {
+		none := fs.Bool("no-number", false, "its rounds give no number (a loop of the plan's flowchart)")
+		at, rest := args[1], args[2:]
+		if strings.HasPrefix(at, "-") { // no round: the plan's own loop counts them
+			at, rest = "", args[1:]
+		}
+		if err := fs.Parse(rest); err != nil {
 			return err
 		}
 		if *goal == "" {
@@ -393,21 +405,33 @@ func run(args []string) error {
 		}
 		return mutate(func(l *List) error {
 			g := l.group(args[0])
-			if g == nil {
-				return fmt.Errorf("no group %q", args[0])
-			}
-			if args[1] == "off" {
+			if g != nil && at == "off" {
 				g.Loop = nil
 				return nil
 			}
-			p, m, _ := strings.Cut(args[1], "/")
-			pass, err := strconv.Atoi(p)
-			most := 0
-			if err == nil && m != "" {
-				most, err = strconv.Atoi(m)
+			pass, most := 0, 0
+			if at != "" {
+				p, m, _ := strings.Cut(at, "/")
+				var err error
+				pass, err = strconv.Atoi(p)
+				if err == nil && m != "" {
+					most, err = strconv.Atoi(m)
+				}
+				if err != nil {
+					return fmt.Errorf("not a round number: %q", at)
+				}
 			}
-			if err != nil {
-				return fmt.Errorf("not a round number: %q", args[1])
+			if g == nil || at == "" {
+				if *none == (*measure != "") {
+					return fmt.Errorf("say what number it improves ("+howToMeasure+"), or --no-number", args[0])
+				}
+				num := Loop{Max: most, Measure: *measure, Unit: *unit, Goal: trimGoal(*goal)}
+				if *lower {
+					num.Better = "lower"
+				} else if *higher {
+					num.Better = "higher"
+				}
+				return l.explain(args[0], num)
 			}
 			if g.Loop == nil {
 				g.Loop = &Loop{}
@@ -566,7 +590,7 @@ func run(args []string) error {
 				another = another || was != now // a rewrite of the same plan keeps its steps
 			}
 			if another {
-				l.Plan, l.Steps, l.Trail, l.Rounds = file, nil, nil, nil
+				l.Plan, l.Steps, l.Trail, l.Rounds, l.Numbers = file, nil, nil, nil, nil
 			}
 			return nil
 		})
@@ -576,13 +600,29 @@ func run(args []string) error {
 		return err
 
 	case "step":
-		if len(args) != 1 {
+		if len(args) == 0 {
 			return errors.New("step needs a step of the plan's flowchart, by its ID or text; or done, or reset")
+		}
+		var e ended
+		fs := flag.NewFlagSet("step", flag.ContinueOnError)
+		fs.StringVar(&e.result, "result", "", "the result of the round that ends here, or none")
+		fs.StringVar(&e.note, "note", "", "what changed in that round")
+		for _, v := range []string{"better", "worse", "same"} {
+			fs.BoolFunc(v, "how that round went", func(string) error { e.verdict = v; return nil })
+		}
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() > 0 {
+			return fmt.Errorf("step takes one step, and %q is left over (quote a step's text)", fs.Arg(0))
 		}
 		return mutate(func(l *List) error {
 			switch args[0] {
 			case "reset":
 				l.Steps, l.Trail, l.Rounds = nil, nil, nil
+				for _, num := range l.Numbers {
+					num.Passes = nil
+				}
 				return nil
 			case "done":
 				for k, st := range l.Steps {
@@ -600,6 +640,9 @@ func run(args []string) error {
 				}
 				for _, n := range b.flow.nodes {
 					if n.id == args[0] || strings.EqualFold(n.text, args[0]) {
+						if err := b.flow.record(l, n.id, e); err != nil {
+							return err
+						}
 						b.flow.advance(l, n.id)
 						return nil
 					}

@@ -31,6 +31,8 @@ const (
 	kindPass          // a round of a loop
 	kindFile          // a changed file
 	kindNote          // a line of explanation
+	kindBar           // a block for each round of a loop
+	kindGap           // a line across a card
 	kindPlan          // text and flowcharts
 )
 
@@ -70,6 +72,7 @@ func isTodoTitle(s string) bool {
 
 // setKeys names the chart's steps for selecting them.
 func (f *flow) setKeys(chart string) {
+	f.chart = chart
 	for _, n := range f.nodes {
 		n.key = "step " + chart + " " + n.id
 	}
@@ -198,11 +201,12 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 	todo := Group{Title: "Todo"}
 	var parts, steps, loops []Group
 	if !l.hasLoop() {
-		for i, b := range blocks {
+		n := 0
+		for _, b := range blocks {
+			b.flow.cards = map[string][]Item{}
 			for _, g := range b.flow.counted(l) {
-				of := g.Loop.of()
-				loops = append(loops, Group{Title: "Loop", sub: g.Title, Progress: &zero, note: "round " + of, short: of,
-					key: fmt.Sprint("rounds\x00", i, " ", g.key), Items: g.roundRows(-500000 - 1000*len(loops))})
+				n++
+				b.flow.cards[g.key] = g.roundRows(-700000 - 1000*n)
 			}
 		}
 	}
@@ -222,6 +226,14 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 				rounds.Title, rounds.sub = "Loop", g.Title
 			}
 			rounds.key = "rounds\x00" + key
+			boxed := false
+			for _, b := range blocks { // the plan's loop is this one, if it has one
+				b.flow.findBacks()
+				if in := b.flow.findLoops(); len(in) == 1 {
+					b.flow.cards = map[string][]Item{b.flow.nodes[in[0].head].id: g.roundRows(-700000)}
+					boxed = true
+				}
+			}
 			if chart {
 				g.note = "round " + of
 				g.chart(gi)
@@ -229,7 +241,9 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 				add(rounds, rounds.key, "round "+of+g.Loop.bestSoFar(), of)
 				continue
 			}
-			loops = append(loops, rounds)
+			if !boxed { // its rounds open in the graph
+				loops = append(loops, rounds)
+			}
 			if step == nil {
 				continue // the plan's graph shows its steps
 			}
@@ -351,7 +365,13 @@ func stops(l *List) (out []stop) {
 			}
 			f := b.flow
 			var in []stop
-			for _, n := range f.nodes {
+			nodes := slices.Clone(f.nodes)
+			for _, l := range f.loops {
+				if l.tag != nil {
+					nodes = append(nodes, l.tag)
+				}
+			}
+			for _, n := range nodes {
 				if n.dummy {
 					continue
 				}

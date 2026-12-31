@@ -30,6 +30,7 @@ func TestNestedLoops(t *testing.T) {
 	}
 	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
 	f := parseFlow(nestedLoops)
+	f.rounds = map[string]string{"M": "10 of 12"}
 	f.layout(r)
 	at := func(id string) *flowNode {
 		return f.nodes[slices.IndexFunc(f.nodes, func(n *flowNode) bool { return n.id == id })]
@@ -58,6 +59,12 @@ func TestNestedLoops(t *testing.T) {
 	in, out := f.loops[0].frame, f.loops[1].frame
 	if in[0][0] <= out[0][0] || in[0][1] <= out[0][1] || in[2][0] >= out[2][0] || in[2][1] >= out[2][1] {
 		t.Errorf("%v isn't inside %v", in, out)
+	}
+
+	for _, l := range f.loops {
+		if end := l.x + loopIcon + r.widthAt(l.label, loopSize, weightBold); end > f.nodes[l.head].x-5 {
+			t.Errorf("the arrow into the loop runs through %q", l.label)
+		}
 	}
 
 	// What follows in one line is under each other.

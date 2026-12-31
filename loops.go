@@ -21,6 +21,7 @@ type flowLoop struct {
 	last  int         // its last rank
 	inner []*flowLoop // the framed ones inside it
 	depth int         // how many go around it
+	tag   *flowNode   // its label, to select it by; nil before it starts
 }
 
 const (
@@ -70,8 +71,8 @@ func (f *flow) findLoops() (loops []*flowLoop) {
 		loops[0].label = "Loop, round " + f.round
 	}
 	for _, l := range loops {
-		if n := f.rounds[f.nodes[l.head].id]; n > 0 {
-			l.label = fmt.Sprint("Loop, round ", n)
+		if n := f.rounds[f.nodes[l.head].id]; n != "" {
+			l.label = "Loop, round " + n
 		}
 	}
 	return loops
@@ -140,11 +141,26 @@ func (l *flowLoop) crosses(o *flowLoop) bool {
 	return both > 0 && both < len(l.in) && both < len(o.in)
 }
 
+// tagLoop makes l's label something to select, once there's a round to show.
+func (f *flow) tagLoop(r *renderer, l *flowLoop) {
+	id := f.nodes[l.head].id
+	if items := f.cards[id]; len(items) > 0 && f.chart != "" {
+		w := loopIcon + r.widthAt(l.label, loopSize, weightBold)
+		l.tag = &flowNode{id: id, key: "step " + f.chart + " loop " + id, hint: "enter: rounds", tasks: items, x: l.x + w/2, y: l.y, w: w + 10, h: 17}
+	}
+}
+
+// labelLeft is how far left l's frame has to go for its label to end before
+// the arrow into its first step.
+func (f *flow) labelLeft(r *renderer, l *flowLoop) float64 {
+	return f.nodes[l.head].x - 12 - r.widthAt(l.label, loopSize, weightBold) - loopIcon - l.pad
+}
+
 // frameLoop works out l's frame from where its steps are. It may reach
 // further left than the chart did.
 func (f *flow) frameLoop(r *renderer, l *flowLoop) {
 	head := f.nodes[l.head]
-	left := head.x - 12 - r.widthAt(l.label, loopSize, weightBold) - loopIcon - l.pad
+	left := f.labelLeft(r, l)
 	right, bottom := math.Inf(-1), math.Inf(-1)
 	for i := range l.in {
 		n := f.nodes[i]

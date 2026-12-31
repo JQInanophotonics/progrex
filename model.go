@@ -35,11 +35,12 @@ type Item struct {
 
 	// How it's drawn, and for the rows the viewer makes up, what they show.
 	kind    itemKind
-	pad     float64 // more (or less) room than a task's row
-	in      float64 // how much further in than its section's items
-	num     int     // a round's number
-	right   string  // a round's result, or the plan's name
-	verdict string  // a word for how the round went
+	pad     float64  // more (or less) room than a task's row
+	in      float64  // how much further in than its section's items
+	num     int      // a round's number
+	right   string   // a round's result, or the plan's name
+	verdict string   // a word for how the round went
+	bar     []block1 // the loop's rounds
 	file    changedFile
 	blocks  []block // the plan's
 	tall    float64 // and how tall they are
@@ -90,6 +91,8 @@ type List struct {
 	// Rounds is how each finished round of the flowchart's loops ended, by the
 	// step the loop goes back to.
 	Rounds map[string][]string `json:"rounds,omitempty"`
+	// Numbers is what those loops improve and their results, by the same step.
+	Numbers map[string]*Loop `json:"numbers,omitempty"`
 
 	active int // the active item, when it may be folded away
 
@@ -470,7 +473,7 @@ func (l *List) keepFrom(old *List) {
 		}
 	}
 	if l.Plan == "" {
-		l.Plan, l.Steps, l.Trail, l.Rounds = old.Plan, old.Steps, old.Trail, old.Rounds
+		l.Plan, l.Steps, l.Trail, l.Rounds, l.Numbers = old.Plan, old.Steps, old.Trail, old.Rounds, old.Numbers
 		l.NoPlan = l.NoPlan || old.NoPlan
 	}
 	if l.Repo == "" {

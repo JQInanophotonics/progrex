@@ -38,16 +38,16 @@ func TestTodoParts(t *testing.T) {
 		t.Errorf("the step was lost: %q", got)
 	}
 	v := withExtras(l, nil, map[string]bool{})
-	if got, want := titles(v), []string{"Plan", "Graph", "Loop", "Todo", "Before", "Ready to go", "2 MEASURE", "1 FIND", "Else", "Gate"}; !slices.Equal(got, want) {
+	if got, want := titles(v), []string{"Plan", "Graph", "Todo", "Before", "Ready to go", "2 MEASURE", "1 FIND", "Else", "Gate"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %q", got)
 	}
-	for _, g := range v.Groups[4:] {
+	for _, g := range v.Groups[3:] {
 		if !g.part || !g.folded {
 			t.Errorf("%s: part %v, folded %v", g.Title, g.part, g.folded)
 		}
 	}
-	if v.Groups[3].note != "2 of 8" || len(v.Groups[3].Items) != 1 || v.Groups[7].sub != "d" {
-		t.Errorf("Todo = %+v, 1 FIND = %+v", v.Groups[3], v.Groups[7])
+	if v.Groups[2].note != "2 of 8" || len(v.Groups[2].Items) != 1 || v.Groups[6].sub != "d" {
+		t.Errorf("Todo = %+v, 1 FIND = %+v", v.Groups[2], v.Groups[6])
 	}
 	hints := map[string]string{}
 	for _, n := range v.Groups[1].Items[0].blocks[0].flow.nodes {
@@ -56,7 +56,7 @@ func TestTodoParts(t *testing.T) {
 	if hints["A"] != "enter: 0 of 1 done" || hints["B"] != hints["A"] || hints["C"] != "enter: 1 of 2 done" || hints["Q"] != "no todo" || hints["D"] != hints["A"] {
 		t.Errorf("hints = %q", hints)
 	}
-	if v := withExtras(l, nil, map[string]bool{todoKey: true}); len(v.Groups) != 4 || !v.Groups[3].hidesActive {
+	if v := withExtras(l, nil, map[string]bool{todoKey: true}); len(v.Groups) != 3 || !v.Groups[2].hidesActive {
 		t.Errorf("Todo folded: %q", titles(v))
 	}
 
@@ -93,10 +93,10 @@ func TestStops(t *testing.T) {
 		i = nextStop(all, i, 1)
 		path = append(path, strings.TrimPrefix(all[i].key, "step p0 "))
 	}
-	if path[0] != "A" || path[1] != "Q" || path[2] != "B" && path[2] != "C" || path[3] != "D" || !strings.HasPrefix(path[4], "group rounds") {
+	if path[0] != "loop A" || path[1] != "A" || path[2] != "Q" || path[3] != "B" && path[3] != "C" || path[4] != "D" || !strings.HasPrefix(path[5], "group todo") {
 		t.Errorf("down the graph: %q", path)
 	}
-	if up := all[nextStop(all, at(path[4]), -1)].key; up != "step p0 D" {
+	if up := all[nextStop(all, at(path[5]), -1)].key; up != "step p0 D" {
 		t.Errorf("up from the graph's end: %q", up)
 	}
 	b, c := all[at("step p0 B")], all[at("step p0 C")]
@@ -168,46 +168,31 @@ func TestCountedRounds(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	loop := func() *Group {
-		l, _ := loadList(listPath("l"))
-		for _, g := range withExtras(l, nil, map[string]bool{}).Groups {
-			if g.Title == "Loop" {
-				return &g
-			}
-		}
-		return nil
-	}
+	loop := func() (string, []Item) { return loopRows(t, "l", "A") }
 	do("plan", src.Plan)
-	if g := loop(); g != nil {
-		t.Errorf("before it starts: %+v", g)
+	do("loop", "A", "--no-number")
+	if note, items := loop(); note != "" || items != nil {
+		t.Errorf("before it starts: %s, %+v", note, items)
 	}
 	do("step", "A")
-	if g := loop(); g == nil || g.note != "round 1" || len(g.Items) != 1 || g.Items[0].verdict != "running" || g.Items[0].Text != "1 FIND: four sweeps" {
-		t.Fatalf("round 1: %+v", g)
+	if note, it := loop(); note != "round 1" || len(it) != 2 || it[1].verdict != "running" || it[1].Text != "1 FIND: four sweeps" {
+		t.Fatalf("round 1: %s, %+v", note, it)
 	}
 	for _, s := range []string{"Q", "B", "A", "Q"} {
 		do("step", s)
 	}
-	if g := loop(); g.note != "round 2" || len(g.Items) != 2 || g.Items[0].Text != "seen?" || g.Items[1].Text != "2 SLOWER: again" || g.Items[1].verdict != "" {
-		t.Errorf("round 2: %+v", g)
+	if note, it := loop(); note != "round 2" || len(it) != 3 || it[1].Text != "seen?" || it[2].Text != "2 SLOWER: again" || it[2].verdict != "" {
+		t.Errorf("round 2: %s, %+v", note, it)
 	}
 	do("step", "C")
-	if g := loop(); g.note != "round 2" || g.Items[0].Text != "Done" {
-		t.Errorf("after it: %+v", g)
+	if note, it := loop(); note != "round 2" || it[1].Text != "Done" {
+		t.Errorf("after it: %s, %+v", note, it)
 	}
-	l, _ := loadList(listPath("l"))
+	l, _ := loadList(listPath("l")) // the agent's own loop is the plan's one
 	l.Groups = append(l.Groups, Group{Title: "x", Loop: &Loop{Pass: 7}})
-	n := 0
-	for _, g := range withExtras(l, nil, nil).Groups {
-		if g.Title == "Loop" {
-			n++
-			if g.note != "round 7" {
-				t.Errorf("the agent's own loop: %+v", g)
-			}
-		}
-	}
-	if n != 1 {
-		t.Errorf("%d loops", n)
+	v := withExtras(l, nil, nil)
+	if slices.Contains(titles(v), "Loop") || len(v.Groups[1].Items[0].blocks[0].flow.cards["A"]) == 0 {
+		t.Errorf("the agent's own loop: %q", titles(v))
 	}
 }
 

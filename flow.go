@@ -35,6 +35,8 @@ type flowNode struct {
 	key   string // names it for selecting, with its chart
 	hint  string // what's under it when it's selected
 	tasks []Item // its todo
+	// The rounds of the loop it's in.
+	rounds []Item
 }
 
 type flowEdge struct {
@@ -60,7 +62,10 @@ type flow struct {
 	loops []*flowLoop // those with a frame
 	round string      // which round its loop is on, if it's known
 	// Or else the round of each loop, by the step it goes back to.
-	rounds map[string]int
+	rounds map[string]string
+	// What enter shows on a loop's label, by the same step, and what names it.
+	cards map[string][]Item
+	chart string
 }
 
 // activeStep is the step that's running, if there is one.
@@ -226,14 +231,14 @@ func (f *flow) endRound(l *List, from, id string) {
 }
 
 // counted are the chart's loops that have started, with the rounds counted
-// from the steps, for when the agent said nothing about them.
+// from the steps and what the agent said about each.
 func (f *flow) counted(l *List) (out []Group) {
 	f.findBacks()
-	f.rounds = map[string]int{}
+	f.rounds = map[string]string{}
 	for _, lp := range f.findLoops() {
 		head := f.nodes[lp.head]
 		ends := l.Rounds[head.id]
-		g := Group{Title: head.text, Loop: &Loop{Pass: len(ends) + 1, counted: true}}
+		g := Group{Title: head.text, Loop: &Loop{Pass: len(ends) + 1, chart: true, counted: true}}
 		running := false
 		for i, n := range f.nodes {
 			if lp.in[i] {
@@ -247,7 +252,9 @@ func (f *flow) counted(l *List) (out []Group) {
 		for i, how := range ends {
 			g.Loop.Passes = append(g.Loop.Passes, Pass{N: i + 1, Change: how})
 		}
-		f.rounds[head.id] = g.Loop.Pass
+		g.Loop.running = running
+		g.Loop.withNumbers(l.Numbers[head.id], running)
+		f.rounds[head.id] = g.Loop.of()
 		g.key = head.id
 		out = append(out, g)
 	}
@@ -627,7 +634,7 @@ func (f *flow) arrange(r *renderer) {
 		e.side = f.backSide(e)
 	}
 	f.loops = f.framed()
-	f.makeRoom(ranks)
+	f.makeRoom(r, ranks)
 	y := 0.0
 	for _, l := range f.loops {
 		if f.nodes[l.head].rank == 0 {
@@ -733,12 +740,22 @@ func (f *flow) arrange(r *renderer) {
 	}
 	for _, l := range f.loops {
 		l.x -= lo
+		f.tagLoop(r, l)
 		for i := range l.frame {
 			l.frame[i][0] -= lo
 		}
 	}
 	for _, e := range backs {
 		e.lane -= lo
+	}
+	loops := f.bySize()
+	for i, n := range f.nodes { // each step shows the rounds of the loop it's in
+		if at := slices.IndexFunc(loops, func(l *flowLoop) bool { return l.in[i] }); at >= 0 {
+			n.rounds = f.cards[f.nodes[loops[at].head].id]
+		}
+		if len(n.rounds) > 0 && len(n.tasks) == 0 && n.hint != "" {
+			n.hint = "enter: rounds"
+		}
 	}
 	f.w = hi - lo
 }
@@ -756,9 +773,9 @@ func (r *renderer) pillWidth(label string) float64 {
 
 // makeRoom moves the steps to the left of a loop a little further out, when
 // that lets its frame be a plain box.
-func (f *flow) makeRoom(ranks [][]int) {
+func (f *flow) makeRoom(r *renderer, ranks [][]int) {
 	for _, l := range f.loops {
-		left := math.Inf(1)
+		left := f.labelLeft(r, l)
 		for i := range l.in {
 			left = math.Min(left, f.nodes[i].x-f.nodes[i].w/2-l.pad)
 		}
@@ -768,7 +785,7 @@ func (f *flow) makeRoom(ranks [][]int) {
 				continue
 			}
 			n := f.nodes[rk[first-1]]
-			if by := n.x + n.w/2 + loopIn + 0.5 - left; by > 0 && by < 60 {
+			if by := n.x + n.w/2 + loopIn + 0.5 - left; by > 0 && by < 120 {
 				for _, i := range rk[:first] {
 					f.nodes[i].x -= by
 				}
@@ -984,6 +1001,15 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 	}
 	for _, t := range tags {
 		pill(t.s, t.x, t.y, t.at, t.back)
+	}
+	for _, l := range f.loops {
+		if n := l.tag; n != nil && n.key == r.sel { // its hint goes over it, off the step under it
+			cx, cy := x0+n.x, y0+n.y
+			r.fillRing(img, n.outline(cx, cy, -1.6), n.outline(cx, cy, 0), r.pal.accent)
+			if !r.peek {
+				r.hint(img, n.hint, cx, cy-n.h/2-11)
+			}
+		}
 	}
 	for _, n := range f.nodes {
 		if n.key != "" && n.key == r.sel {

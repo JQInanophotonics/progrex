@@ -481,6 +481,8 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64) 
 			r.passRow(img, rw.item, left, right, cy, r.marks[i])
 		case kindFile:
 			r.fileRow(img, rw.item, left, right, cy, r.marks[i])
+		case kindBar:
+			r.barRow(img, rw.item, left, right, cy)
 		case kindNote:
 			r.noteRow(img, rw.item, left, right, cy, r.marks[i])
 		case kindPlan:

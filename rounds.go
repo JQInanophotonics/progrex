@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Loop is a group whose items repeat. Every round of it ends with a result:
@@ -23,7 +24,9 @@ type Loop struct {
 	Goal    string `json:"goal,omitempty"`
 	Passes  []Pass `json:"passes,omitempty"` // the finished rounds
 
-	counted bool // from the plan's steps: the agent said nothing about it
+	chart   bool // one of the plan's flowchart, whose rounds are counted
+	counted bool // and it has no number
+	running bool // the work is in it
 }
 
 // Pass is a finished round.
@@ -32,6 +35,7 @@ type Pass struct {
 	Change  string `json:"change"`
 	Result  string `json:"result,omitempty"`
 	Verdict string `json:"verdict,omitempty"` // better, worse, or same; "" to go by the results
+	Left    bool   `json:"left,omitempty"`    // it was the last one: the work went on
 }
 
 // describe reads what follows the round in a heading: either just the goal,
@@ -102,6 +106,14 @@ func (lp *Loop) value(p Pass) string {
 	return s
 }
 
+// withUnit is a number with the loop's unit after it.
+func (lp *Loop) withUnit(s string) string {
+	if last := strings.TrimSpace(s); last == "" || lp.Unit == "" || strings.HasSuffix(last, lp.Unit) || !unicode.IsDigit(rune(last[len(last)-1])) {
+		return s
+	}
+	return s + " " + lp.Unit
+}
+
 // best is which finished round has the best number, or -1 if there's no
 // telling.
 func (lp *Loop) best() int {
@@ -137,7 +149,8 @@ func (lp *Loop) verdicts() []string {
 		switch {
 		case i == best && len(lp.Passes) > 1:
 			out[i] = "best"
-		case lp.counted: // there's no result to judge
+		case lp.counted: // there's no number to judge by
+			out[i] = p.Verdict
 		case i == 0:
 			out[i] = "start"
 		case p.Verdict != "":
@@ -169,21 +182,24 @@ func (g *Group) roundRows(id int) []Item {
 	if lp.Measure != "" {
 		s := lp.Measure
 		if lp.Unit != "" {
-			s += ", in " + lp.Unit
+			s += " (" + lp.Unit + ")"
 		}
 		row(Item{ID: id - 1, Text: s, kind: kindNote, pad: rowPad - 2})
 	}
 	var how []string
-	if lp.Better != "" {
-		how = append(how, strings.ToUpper(lp.Better[:1])+lp.Better[1:]+" is better")
-	}
 	if lp.Goal != "" {
-		how = append(how, "goal: "+lp.Goal)
+		how = append(how, "Goal: "+lp.withUnit(lp.Goal))
+	}
+	if lp.Better != "" {
+		how = append(how, lp.Better+" is better")
 	}
 	if len(how) > 0 {
-		row(Item{ID: id - 2, Text: strings.Join(how, " · "), kind: kindNote, pad: 2})
+		s := strings.Join(how, ", ")
+		row(Item{ID: id - 2, Text: strings.ToUpper(s[:1]) + s[1:], kind: kindNote, pad: rowPad - 2})
 	}
-	n := len(lp.Passes)
+	bar := len(out)
+	row(Item{ID: id - 4, kind: kindBar, pad: 8})
+	n, running := len(lp.Passes), false
 	num := func(i int) int {
 		if lp.Passes[i].N > 0 {
 			return lp.Passes[i].N
@@ -202,16 +218,18 @@ func (g *Group) roundRows(id int) []Item {
 			word = ""
 			if n > 0 || g.progress() > 0 {
 				now = "Between steps"
-				if lp.counted {
+				if lp.chart {
 					now = "Done" // it went on to a step outside
 				}
 			}
 		}
+		running = word != ""
 		row(Item{ID: id - 3, Text: now, kind: kindPass, pad: rowPad, num: lp.Pass, verdict: word})
 	}
+	out[bar].bar = lp.blocks(running)
 	words := lp.verdicts()
 	for i := n - 1; i >= 0; i-- {
-		row(Item{ID: id - 10 - i, Text: lp.Passes[i].Change, kind: kindPass, pad: rowPad, num: num(i), right: lp.value(lp.Passes[i]), verdict: words[i]})
+		row(Item{ID: id - 10 - i, Text: lp.Passes[i].Change, kind: kindPass, pad: rowPad, num: num(i), right: lp.withUnit(lp.value(lp.Passes[i])), verdict: words[i]})
 	}
 	return out
 }
@@ -284,8 +302,11 @@ const (
 
 func (r *renderer) passRow(img *image.RGBA, it *Item, left, right, cy float64, marks []span) {
 	y := cy + baselineOffset
-	r.text(img, fmt.Sprint(it.num), left+noteX, y, false, r.pal.doneText, 0)
-	col := r.pal.verdict(it.verdict)
+	r.text(img, fmt.Sprint(it.num), left+noteX, y, false, r.gray(0.7), 0)
+	col := r.gray(0.8)
+	if v := r.pal.verdict(it.verdict); v != r.pal.doneText {
+		col = v
+	}
 	if it.verdict == "running" {
 		col = r.pal.ink()
 	}
@@ -310,6 +331,6 @@ func (r *renderer) noteRow(img *image.RGBA, it *Item, left, right, cy float64, m
 				lm = append(lm, span{s - a, e - a, m.current})
 			}
 		}
-		r.textMarked(img, line, left+noteX, cy+baselineOffset+float64(i)*lineH, false, r.pal.doneText, 0, lm)
+		r.textMarked(img, line, left+noteX, cy+baselineOffset+float64(i)*lineH, false, r.gray(0.8), 0, lm)
 	}
 }

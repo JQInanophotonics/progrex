@@ -105,6 +105,7 @@ flowchart TD
   G -->|yes| H[Write it up]
 ```
 EOT
+progrex loop B 1/10 --measure "Page load time" --unit ms --lower --goal "below 300"
 progrex step A        # you're on this step now; the one before is done
 progrex step B
 progrex step done     # the last step is finished
@@ -127,18 +128,44 @@ progrex step done     # the last step is finished
 
 ## Loops and their numbers
 
-If the plan's flowchart has a loop, its rounds are counted and listed on their own
-each time you go back with `progrex step`, so step through every round. That gives
-no results, though: when each round gives a number, declare the loop.
+The user wants to see whether each round helped. If the plan's flowchart has a
+loop, its rounds are counted on their own each time you go back with `progrex step`,
+so step through every round. For each loop, right after `progrex plan`, say what
+number it improves, by the step it goes back to, or that it gives none:
 
-When the work repeats (measure, adjust, measure again), mark its group as a
-loop. The graph puts a box around the steps that repeat and says which round it's on, and the
-pane lists the rounds. If the plan has a flowchart, draw the arrow that goes back
-in it; if not, the group's own items are drawn as a graph.
+```bash
+progrex loop B 1/10 --measure "Page load time" --unit ms --lower --goal "below 300"
+progrex loop A --no-number
+```
 
-If each round gives a number, say what it is in the heading: what is measured
-and where, its unit, whether lower or higher is better, and the goal. The user
-sees that above the results, so write it for someone who hasn't followed along.
+From then on, the step that ends a round of a loop with a number (going back, or
+on to what comes after the loop) is refused without its result:
+
+```bash
+progrex step B --result 910 --note "Baseline"
+progrex step B --result 640 --note "Lazy-load the images"
+progrex step B --result none --note "Crashed"        # the round gave no number
+progrex step H --result 280 --note "Inline the CSS"  # the last round: the work goes on
+```
+
+- `--measure` says what is measured and where, `--unit` its unit, `--lower` or
+  `--higher` which way is better, and `--goal` when to stop. The user sees these
+  above the results, so write them for someone who hasn't followed along.
+- `--note` says what changed in the round. Give only the number as the result,
+  without its unit.
+- Best, better and worse are worked out from the numbers. Pass `--same` when the
+  difference is within the noise, and `--better` or `--worse` to say how a round
+  with no number went.
+- Record only results you really got.
+- Leave out the `1/10` when there is no maximum.
+
+The user sees the results by pressing enter on any step in the loop, or on the
+loop's label in the graph.
+
+### A loop with no flowchart
+
+When the plan has no flowchart, mark the todo's group as a loop, with what it
+improves in its heading. Its items are drawn as a graph, with the rounds under it.
 
 ```bash
 progrex set <<'EOT'
@@ -156,12 +183,7 @@ progrex round --same --last "Inline the CSS" "638"      # no real difference; st
 progrex edge 4 2 "no"                           # an extra arrow, from item 4 back to item 2
 ```
 
-- Say what changed in the round, then only the number, without its unit.
-- The pane works out best, better and worse from the numbers. Pass `--same`
-  when the difference is within the noise, and `--better` or `--worse` when
-  the result is in words.
-- Record only results you really got.
-- `progrex round` refuses a number the loop doesn't explain. To explain it later:
+- `progrex round` takes what changed, then the result, and refuses a number the loop doesn't explain. To explain it later:
   `progrex loop GROUP 2/10 --measure "Page load time" --unit ms --lower --goal "below 300"`.
 - Leave out the maximum (`{loop 1}`) when there isn't one, and the `|` parts
   when no number comes out: `{loop 1/10 all tests pass}`.
@@ -176,13 +198,13 @@ everything changed in the repo, not only your edits.
 
 Click a title to fold or unfold that section in place; the changed files start
 folded, and so do the plan's text and the parts of the todo when there's a graph.
-Click a step of the graph to see its todo. Click a changed file to see its diff in leaf, and `q` there
+Click a step of the graph to see its todo and its loop's rounds. Click a changed file to see its diff in leaf, and `q` there
 comes back. The keys are Neovim's: `]]` and `[[` go to the next and previous
 section, `j` / `k` also stop at each step, part and file, `h` / `l` go to the step
 beside, `za` / `zo` / `zc` / `zR` / `zM` fold,
 `gg` / `G` and `ctrl-d` / `ctrl-u` scroll, and `/` searches. `enter` on Plan opens
 the whole plan as a Markdown page in leaf, which is how the user reviews it with
-you; on a step it shows that step's todo on a card in the graph, until `enter`, `esc` or
+you; on a step it shows that step's todo, and the rounds of the loop it's in, on a card in the graph, until `enter`, `esc` or
 `q`, and moving to another step shows that one's; on a file it
 opens the diff, and on other titles it folds.
 Folding is the user's: it survives your updates, and there's no command for it.
