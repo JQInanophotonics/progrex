@@ -7,6 +7,9 @@ See what your coding agent is doing, live, in a [Rex](https://superlogical.com) 
   <img src="docs/progrex-dark.png" width="380" alt="The same pane in a dark theme.">
 </p>
 
+<p align="center"><em>Your colors will differ: the pane takes them from your Rex theme. These screenshots use the
+built-in <code>--theme light</code> and <code>--theme dark</code>.</em></p>
+
 You give an agent a long job. Progrex shows its plan, which step it is on, how
 many times it has gone around the loop and whether that helped, and which files
 it changed. You don't have to scroll back through the transcript to find out.
@@ -28,7 +31,7 @@ it changed. You don't have to scroll back through the transcript to find out.
 | **Changed files** | Files that differ from the last commit. Click one to see its diff. |
 
 A section appears only when there is something in it, and you can fold any of
-them. The pane is named after the plan, and its colors follow your Rex theme.
+them. The pane is named after the plan.
 
 ## Install
 
