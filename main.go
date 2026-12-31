@@ -86,7 +86,7 @@ Settings: $PROGREX_FONT and $PROGREX_FONT_BOLD (font files), $PROGREX_SCALE, $XD
 show passes them to the viewer pane.
 `
 
-var version = "0.1.0"
+var version = "0.1.1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

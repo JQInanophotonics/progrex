@@ -212,6 +212,6 @@ when you start unrelated work (then `clear` and `set` the new list instead).
 - `progrex render -o /path/list.png` writes a PNG of the list, which you can
   read to check what the user sees.
 - `progrex set --json` accepts `{"groups":[{"title":"...","items":[{"text":"...","status":"pending|active|done"}]}]}`.
-- Outside Rex (`$REX_SERVER` unset), `show` fails with a message. The list
+- Outside Rex (`$REX_BLOCK` unset), `show` fails with a message. The list
   commands still work; skip the pane.
 - The pane's process is `progrex view`; pressing `q` in it closes the viewer.

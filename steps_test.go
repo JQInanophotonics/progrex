@@ -210,3 +210,22 @@ func TestCountedRounds(t *testing.T) {
 		t.Errorf("%d loops", n)
 	}
 }
+
+// On Linux, Rex sets only $REX_BLOCK in its panes.
+func TestShowKnowsRexByItsBlock(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\necho block-1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("REX_SERVER", "")
+	t.Setenv("REX_BLOCK", "block:1")
+	if err := showPane("l", showOptions{split: "right", ratio: 30, theme: "dark", label: "x"}); err != nil {
+		t.Error(err)
+	}
+	t.Setenv("REX_BLOCK", "")
+	if err := showPane("m", showOptions{split: "right", ratio: 30, theme: "dark", label: "x"}); err == nil {
+		t.Error("it opened a pane outside Rex")
+	}
+}

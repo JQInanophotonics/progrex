@@ -83,7 +83,8 @@ func showPane(name string, opt showOptions) error {
 		fmt.Println(id)
 		return nil
 	}
-	if _, err := exec.LookPath("rex"); err != nil || os.Getenv("REX_SERVER") == "" {
+	// Rex sets $REX_BLOCK in every pane, but $REX_SERVER only on a Mac.
+	if _, err := exec.LookPath("rex"); err != nil || os.Getenv("REX_BLOCK") == "" && os.Getenv("REX_SERVER") == "" {
 		return errors.New("not running inside Rex; run `progrex view` in a terminal that supports the kitty graphics protocol")
 	}
 	self, err := os.Executable()
