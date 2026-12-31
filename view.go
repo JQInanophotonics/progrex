@@ -147,10 +147,10 @@ type termColors struct {
 	red, green            color.RGBA // A is 0 until the terminal says
 }
 
-// queryColors asks for the foreground, background, and palette blue. Rex
-// answers BEL-terminated queries.
+// queryColors asks for the text, background, and palette colors,
+// blue last: the first frame waits for it. Rex answers BEL-terminated queries.
 func queryColors(w *bufio.Writer) {
-	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;4;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07")
+	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07\x1b]4;4;?\x07")
 }
 
 // apply records an OSC color reply and reports whether it was one.
@@ -324,14 +324,6 @@ func runView(name string, opt viewOptions) error {
 	// so the pane's shows through (Rex may draw it differently from the
 	// color it reports). The fixed light and dark themes paint theirs.
 	clear := opt.theme == "terminal" || opt.theme == "auto"
-	// drawPal is the palette images are drawn with: see-through grays when
-	// clear. pal itself stays opaque for the find field's terminal colors.
-	drawPal := func() palette {
-		if clear {
-			return pal.seeThrough()
-		}
-		return pal
-	}
 
 	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
@@ -478,7 +470,7 @@ func runView(name string, opt viewOptions) error {
 			img := image.NewRGBA(image.Rect(0, 0, d.cols*lastCell[0], d.rows*lastCell[1]))
 			q := *dotsDraw
 			q.scale *= d.at.k
-			col := q.pal.accent
+			col := q.pal.ink()
 			if d.at.step {
 				col = q.pal.check
 			}
@@ -655,7 +647,7 @@ func runView(name string, opt viewOptions) error {
 		offsetPx := int(math.Round(shown * scale))
 
 		newRenderer := func() *renderer {
-			r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear}
+			r := &renderer{fonts: fonts, scale: scale, pal: pal, sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear}
 			if ring.alpha > 0 {
 				g := ring
 				r.ring = &g
@@ -816,7 +808,7 @@ func runView(name string, opt viewOptions) error {
 			dotsKey = key
 			old := dots
 			dots, dotsAt = nil, -1
-			dotsDraw = &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: true}
+			dotsDraw = &renderer{fonts: fonts, scale: scale, pal: pal, clear: true}
 			lastCell = [2]int{cellW, cellH}
 			for _, d := range want {
 				d.y -= float64(offsetPx) / scale
@@ -852,7 +844,7 @@ func runView(name string, opt viewOptions) error {
 		}
 		switch {
 		case barRows > 0 && (force || changed || !bar.valid || barKey != lastFind):
-			r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+			r := &renderer{fonts: fonts, scale: scale, pal: pal, clear: clear}
 			barPx := cellH * barRows
 			textRow := rows + max(1, barRows-1)                                   // a row up from the bottom when there's room
 			col0 := int(math.Ceil((marginLeft + textX) * scale / float64(cellW))) // 0-based

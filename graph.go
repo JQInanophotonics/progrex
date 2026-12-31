@@ -494,7 +494,11 @@ func (r *renderer) headerExtras(img *image.RGBA, g *Group, tx, right, cy float64
 		if note == "" || tx+r.textWidth(g.Title, true, 0)+10+w > right {
 			continue // the title matters more
 		}
-		r.text(img, note, right-w, cy+baselineOffset, false, r.pal.doneText, 0)
+		col := r.pal.doneText
+		if strings.HasPrefix(note, "round ") {
+			col = r.pal.ink()
+		}
+		r.text(img, note, right-w, cy+baselineOffset, false, col, 0)
 		return w + 10
 	}
 	return 0

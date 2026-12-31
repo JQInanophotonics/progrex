@@ -90,9 +90,9 @@ func rgb(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }
 // same proportions as the reference, and the theme's blue as the accent.
 func themedPalette(fg, bg, accent color.RGBA) palette {
 	doneT, dividerT, boxT := grayMix(bg)
-	check := rgb(255, 255, 255)
-	if luminance(accent) > 0.45 {
-		check = bg
+	check := bg // on the accent: whichever is easier to read
+	if contrast(fg, accent) > contrast(bg, accent) {
+		check = fg
 	}
 	return palette{
 		bg:       bg,
@@ -118,18 +118,20 @@ func grayMix(bg color.RGBA) (doneT, dividerT, boxT float64) {
 	return 0.56, 0.895, 0.74
 }
 
-// seeThrough is a themed palette for drawing with no background: each gray
-// is the foreground at the opacity that gives the same gray over the
-// background, and the active row is the accent at its share, so they blend
-// with whatever the pane really shows underneath.
-func (p palette) seeThrough() palette {
-	doneT, dividerT, boxT := grayMix(p.bg)
-	q := p
-	q.doneText = premul(p.text, 1-doneT)
-	q.divider = premul(p.text, 1-dividerT)
-	q.box = premul(p.text, 1-boxT)
-	q.activeBg = premul(p.accent, 0.16)
-	return q
+// ink is the accent for text and thin lines: toward the text's color as far
+// as it takes to read it on the background.
+func (p palette) ink() color.RGBA {
+	c := p.accent
+	for t := 0.1; t < 1 && contrast(c, p.bg) < 3.5; t += 0.1 {
+		c = mix(p.accent, p.text, t)
+	}
+	return c
+}
+
+// contrast is how well two colors stand apart, from 1 to 21, as WCAG has it.
+func contrast(a, b color.RGBA) float64 {
+	x, y := luminance(a), luminance(b)
+	return (math.Max(x, y) + 0.05) / (math.Min(x, y) + 0.05)
 }
 
 func mix(a, b color.RGBA, t float64) color.RGBA {
@@ -169,8 +171,7 @@ type renderer struct {
 	peek bool   // if it's a step, its todo is open
 	dots bool   // draw the working dots too, standing still
 	// clear leaves the background transparent, so the pane's own shows
-	// through. Its palette should be seeThrough, and tints are see-through
-	// accent instead of mixed colors.
+	// through. What's drawn on it is solid all the same.
 	clear bool
 }
 
@@ -189,15 +190,13 @@ func premul(c color.RGBA, a float64) color.RGBA {
 	return color.RGBA{f(c.R), f(c.G), f(c.B), uint8(math.Round(255 * a))}
 }
 
-// tint is the accent laid over the background at opacity a: a mixed color
-// on a painted background, see-through accent on a clear one. The two look
-// the same over the same background.
-func (r *renderer) tint(a float64) color.RGBA {
-	if r.clear {
-		return premul(r.pal.accent, a)
-	}
-	return mix(r.pal.accent, r.pal.bg, 1-a)
-}
+// tint is the accent laid over the background at opacity a. It's a solid
+// color even when the background is the pane's: Rex on iPhone draws
+// see-through colors too dark, which turns a light tint gray.
+func (r *renderer) tint(a float64) color.RGBA { return r.solid(r.pal.accent, a) }
+
+// solid is tint in another color.
+func (r *renderer) solid(c color.RGBA, a float64) color.RGBA { return mix(c, r.pal.bg, 1-a) }
 
 func reversed(pts [][2]float64) [][2]float64 {
 	out := make([][2]float64, len(pts))
@@ -498,7 +497,7 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
 	hole := roundRect(bx+boxStroke, by+boxStroke, bx+boxSize-boxStroke, by+boxSize-boxStroke, boxRadius-boxStroke)
 	switch it.Status {
 	case StatusDone:
-		r.fillRoundRect(img, bx, by, bx+boxSize, by+boxSize, boxRadius, r.gray(0.13))
+		r.fillRoundRect(img, bx, by, bx+boxSize, by+boxSize, boxRadius, r.solid(r.pal.good(), 0.18))
 		r.checkmark(img, bx, by)
 	case StatusActive:
 		r.glow(img, itemGlow(left, cy), glowEdge)
@@ -512,7 +511,7 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
 	case StatusDone:
 		col = r.pal.doneText
 	case StatusActive:
-		col = r.pal.accent
+		col = r.pal.ink()
 	}
 	tx := left + textX
 	// The wrapped lines, each with the find highlights that fall in it.
@@ -529,7 +528,7 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
 		r.textMarked(img, line, tx, cy+baselineOffset+float64(i)*lineH, it.Status == StatusActive, col, 0, lm)
 	}
 	if it.Status == StatusActive && r.dots {
-		r.workDots(img, r.itemDots(it), cy+it.textExtra(), 3, r.pal.accent)
+		r.workDots(img, r.itemDots(it), cy+it.textExtra(), 3, r.pal.ink())
 	}
 }
 
@@ -781,5 +780,5 @@ func (r *renderer) checkmark(img *image.RGBA, bx, by float64) {
 			{b[0] + nx + ex, b[1] + ny + ey}, {a[0] + nx - ex, a[1] + ny - ey},
 		})
 	}
-	p.fill(r.gray(0.7))
+	p.fill(r.pal.good())
 }

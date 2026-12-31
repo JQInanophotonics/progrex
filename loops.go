@@ -143,23 +143,46 @@ func (f *flow) frameLoop(r *renderer, l *flowLoop) {
 	}
 }
 
-// drawLoop draws l's frame and label, stronger while the work is inside it.
-func (r *renderer) drawLoop(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
-	fill, line, text := r.gray(0.025), r.gray(0.24), r.gray(0.65)
+// outline is the loop's frame with its corners rounded, moved by (x0, y0).
+func (l *flowLoop) outline(x0, y0 float64) [][2]float64 {
+	pts := make([][2]float64, len(l.frame))
+	for i, p := range l.frame {
+		pts[i] = [2]float64{x0 + p[0], y0 + p[1]}
+	}
+	return soft(pts, 11)
+}
+
+// running says whether the work is inside l.
+func (l *flowLoop) running(f *flow) bool {
 	for i := range l.in {
 		if f.nodes[i].state == StatusActive {
-			fill, line, text = r.tint(0.07), r.tint(0.5), r.pal.accent
+			return true
 		}
 	}
+	return false
+}
+
+// loopPanel paints what's behind l.
+func (r *renderer) loopPanel(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
 	if len(l.frame) > 0 {
-		pts := make([][2]float64, len(l.frame))
-		for i, p := range l.frame {
-			pts[i] = [2]float64{x0 + p[0], y0 + p[1]}
-		}
-		pts = soft(pts, 11)
 		p := r.path(img)
-		p.poly(pts)
-		p.fill(fill)
+		p.poly(l.outline(x0, y0))
+		if l.running(f) {
+			p.fill(r.tint(0.05))
+		} else {
+			p.fill(r.gray(0.04))
+		}
+	}
+}
+
+// drawLoop draws l's frame and label, stronger while the work is inside it.
+func (r *renderer) drawLoop(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
+	line, text := r.gray(0.3), r.gray(0.65)
+	if l.running(f) {
+		line, text = r.tint(0.45), r.pal.ink()
+	}
+	if len(l.frame) > 0 {
+		pts := l.outline(x0, y0)
 		r.stroke(img, line, 0.6, append(pts, pts[0], pts[1])...)
 	}
 	// An arrow that goes around.

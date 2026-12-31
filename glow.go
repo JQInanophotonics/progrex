@@ -62,6 +62,11 @@ func (r *renderer) glow(img *image.RGBA, g glowShape, a float64) {
 			if d >= g.reach || d*s < -0.5 {
 				continue
 			}
+			if r.clear { // solid under it, for the same reason tints are
+				if i := img.PixOffset(x, y); img.Pix[i+3] == 0 {
+					img.SetRGBA(x, y, r.pal.bg)
+				}
+			}
 			t := 1 - math.Max(0, d)/g.reach
 			mask.Pix[mask.PixOffset(x, y)] = uint8(math.Round(255 * a * t * t * math.Min(1, d*s+0.5)))
 		}
@@ -72,6 +77,10 @@ func (r *renderer) glow(img *image.RGBA, g glowShape, a float64) {
 // workDots draws the dots with the first one's left edge at x and their
 // centers on cy, at a frame of their cycle: each jumps and lights up in turn.
 func (r *renderer) workDots(img *image.RGBA, x, cy float64, frame int, col color.RGBA) {
+	under := r.pal.bg
+	if col == r.pal.check { // they're in the running step
+		under = r.pal.accent
+	}
 	for i := 0; i < 3; i++ {
 		t := math.Mod(float64(frame)/dotFrames-float64(i)*0.16+1, 1)
 		up := 0.0
@@ -81,7 +90,7 @@ func (r *renderer) workDots(img *image.RGBA, x, cy float64, frame int, col color
 				up = math.Pow(math.Cos(2*math.Pi*(t-0.25)), 2)
 			}
 		}
-		r.fillCircle(img, x+dotSize/2+float64(i)*(dotSize+dotSpace), cy-dotJump*up+dotJump/3, dotSize/2, premul(col, dotRest+(1-dotRest)*up))
+		r.fillCircle(img, x+dotSize/2+float64(i)*(dotSize+dotSpace), cy-dotJump*up+dotJump/3, dotSize/2, mix(under, col, dotRest+(1-dotRest)*up))
 	}
 }
 

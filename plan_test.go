@@ -187,10 +187,10 @@ func TestPlanIsSeeThrough(t *testing.T) {
 	_, blocks := parsePlan(planSrc)
 	l := &List{Groups: []Group{{Title: "Plan", key: "plan", Items: []Item{{ID: -1, kind: kindPlan, blocks: blocks}}}}}
 	pal := themedPalette(rgb(30, 32, 36), rgb(250, 247, 240), rgb(60, 110, 200))
-	r := &renderer{fonts: fonts, scale: 2, pal: pal.seeThrough(), clear: true}
+	r := &renderer{fonts: fonts, scale: 2, pal: pal, clear: true}
 	img := r.Render(l, 900, 1600, 0)
 	for i := 3; i < len(img.Pix); i += 4 {
-		if p := img.Pix[i-3 : i+1]; p[3] == 255 && p[0] > 240 && p[1] > 240 {
+		if p := img.Pix[i-3 : i+1]; p[3] == 255 && p[0] == pal.bg.R && p[1] == pal.bg.G && p[2] == pal.bg.B {
 			t.Fatal("it painted a background")
 		}
 	}

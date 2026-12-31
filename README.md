@@ -3,12 +3,12 @@
 See what your coding agent is doing, live, in a [Rex](https://superlogical.com) pane beside it.
 
 <p align="center">
-  <img src="docs/progrex-light.png" width="380" alt="Progrex in a light theme. From top to bottom: the plan folded to one line, its flowchart with the running step in blue inside a frame that says round 4 of 10, the results of each round, a todo with a part for each step, and the changed files.">
-  <img src="docs/progrex-dark.png" width="380" alt="The same pane in a dark theme.">
+  <img src="docs/progrex-light.png" width="380" alt="Progrex in Catppuccin Latte. From top to bottom: the plan folded to one line, its flowchart with the running step in blue inside a frame that says round 4 of 10, the results of each round, a todo with a part for each step, and the changed files.">
+  <img src="docs/progrex-dark.png" width="380" alt="The same pane in Catppuccin Frappe, a dark theme.">
 </p>
 
-<p align="center"><em>Your colors will differ: the pane takes them from your Rex theme. These screenshots use the
-built-in <code>--theme light</code> and <code>--theme dark</code>.</em></p>
+<p align="center"><em>Progrex takes its colors from your Rex theme and changes with it. Shown here in Catppuccin Latte
+and Catppuccin Frappe.</em></p>
 
 You give an agent a long job. Progrex shows its plan, which step it is on, how
 many times it has gone around the loop and whether that helped, and which files
@@ -32,6 +32,9 @@ it changed. You don't have to scroll back through the transcript to find out.
 
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
+
+Blue is what's running, green is done or better, red is worse, and gray is
+everything else. They are your theme's own colors.
 
 ## Install
 

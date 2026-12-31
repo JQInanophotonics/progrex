@@ -206,8 +206,9 @@ when you start unrelated work (then `clear` and `set` the new list instead).
   (or `PROGREX_LIST=NAME`) to every command, including `show`.
 - `progrex show` takes 30% of your pane (a 70/30 split). `--below` splits
   downward; `--ratio PCT` sets another share.
-- Colors follow the Rex theme (its background, foreground, and blue) and
-  update when the user switches themes. `--theme light` or `--theme dark`
+- Colors follow the Rex theme (its background, text, blue, green, and red) and
+  update when the user switches themes. Blue is what's running, green is done
+  or better, red is worse. `--theme light` or `--theme dark`
   pins the original design's colors instead.
 - `progrex render -o /path/list.png` writes a PNG of the list, which you can
   read to check what the user sees.

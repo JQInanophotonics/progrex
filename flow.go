@@ -725,22 +725,26 @@ func bezier(p0, p1, p2, p3 [2]float64) (out [][2]float64) {
 }
 
 func (r *renderer) gray(t float64) color.RGBA {
-	if r.clear {
-		return premul(r.pal.text, t)
-	}
 	return mix(r.pal.bg, r.pal.text, t)
 }
 
 func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 	slices.SortFunc(f.loops, func(a, b *flowLoop) int { return len(b.in) - len(a.in) })
+	for _, l := range f.loops { // all of them first, so none hides another's frame
+		r.loopPanel(img, f, l, x0, y0)
+	}
 	for _, l := range f.loops {
 		r.drawLoop(img, f, l, x0, y0)
 	}
-	pill := func(s string, cx, cy float64, at edgeState) {
+	done := r.pal.good()
+	pill := func(s string, cx, cy float64, at edgeState, back bool) {
 		w := r.widthAt(s, 12, weightRegular)
 		fill, text := r.gray(0.13), r.gray(0.8)
-		if at == edgeFollowed {
-			fill, text = r.tint(0.18), r.pal.accent
+		switch {
+		case back && at != edgeAhead:
+			fill, text = r.solid(r.pal.accent, 0.18), r.pal.ink()
+		case at == edgeFollowed:
+			fill, text = r.solid(done, 0.2), done
 		}
 		r.fillRoundRect(img, cx-w/2-5, cy-7.5, cx+w/2+5, cy+7.5, 7.5, fill)
 		r.str(img, s, cx-w/2, cy+4.2, 12, weightRegular, text)
@@ -749,6 +753,7 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		s    string
 		x, y float64
 		at   edgeState
+		back bool
 	}
 	var tags []tag
 	// Each kind of arrow is one path, so crossings don't show as spots.
@@ -758,11 +763,16 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		path *pathBuilder
 	}{
 		edgeAhead:    {0.6, r.gray(0.36), r.path(img)},
-		edgeNext:     {0.9, r.tint(0.55), r.path(img)},
-		edgeFollowed: {1.2, r.pal.accent, r.path(img)},
+		edgeNext:     {0.9, r.pal.accent, r.path(img)},
+		edgeFollowed: {1.2, done, r.path(img)},
+		// The same three for arrows that go back, in the running loop's blue.
+		edgeFollowed + 1 + edgeAhead:    {0.6, r.gray(0.36), r.path(img)},
+		edgeFollowed + 1 + edgeNext:     {0.9, r.pal.accent, r.path(img)},
+		edgeFollowed + 1 + edgeFollowed: {1.2, r.pal.accent, r.path(img)},
 	}
 	states := f.edgeStates()
 	var at edgeState
+	var back bool
 	var lines *pathBuilder
 	// draw adds an arrow's line, broken around its label.
 	draw := func(pts [][2]float64, label string, lx, ly float64) {
@@ -778,12 +788,17 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		}
 		lines.poly2(strokeShape(kinds[at].half, part))
 		if label != "" {
-			tags = append(tags, tag{label, lx, ly, at})
+			tags = append(tags, tag{label, lx, ly, at, back})
 		}
 	}
 	for i, e := range f.edges {
 		at = states[i]
-		lines = kinds[at].path
+		back = e.back
+		k := at
+		if back {
+			k += edgeFollowed + 1
+		}
+		lines = kinds[k].path
 		a, b := f.nodes[e.from], f.nodes[e.to]
 		if e.back {
 			rad := 12.0
@@ -832,7 +847,7 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		}
 	}
 	for _, t := range tags {
-		pill(t.s, t.x, t.y, t.at)
+		pill(t.s, t.x, t.y, t.at, t.back)
 	}
 	for _, n := range f.nodes {
 		if n.key != "" && n.key == r.sel {
@@ -873,7 +888,7 @@ func (r *renderer) flowBox(img *image.RGBA, n *flowNode, cx, cy float64) {
 	fill, edge, text, wide, bold := r.gray(0.055), r.gray(0.30), r.pal.text, 1.0, weightRegular
 	switch n.state {
 	case StatusDone:
-		fill, edge, text = r.gray(0.03), r.tint(0.45), r.gray(0.6)
+		fill, edge = r.solid(r.pal.good(), 0.12), r.pal.good()
 	case StatusActive:
 		fill, edge, text, bold = r.pal.accent, r.pal.accent, r.pal.check, weightBold
 		r.glow(img, n.stepGlow(cx, cy), glowEdge)
@@ -886,7 +901,7 @@ func (r *renderer) flowBox(img *image.RGBA, n *flowNode, cx, cy float64) {
 	shift, up := 0.0, 0.0
 	if n.shape != shapeDiamond && n.state == StatusDone {
 		x := cx - n.w/2 + 13
-		r.stroke(img, r.pal.accent, 0.8, [2]float64{x, cy + 0.3}, [2]float64{x + 2.8, cy + 3.1}, [2]float64{x + 8, cy - 3.2})
+		r.stroke(img, r.pal.good(), 0.8, [2]float64{x, cy + 0.3}, [2]float64{x + 2.8, cy + 3.1}, [2]float64{x + 8, cy - 3.2})
 		shift = 8.5
 	}
 	if n.state == StatusActive {
@@ -903,7 +918,7 @@ func (r *renderer) flowBox(img *image.RGBA, n *flowNode, cx, cy float64) {
 		y := cy - up + 4.6 + (float64(i)-float64(len(n.lines)-1)/2)*flowLine
 		marks := *r
 		if n.state == StatusActive { // the accent wouldn't show on itself
-			marks.clear, marks.pal.accent = true, r.pal.check
+			marks.pal.accent, marks.pal.bg = r.pal.check, r.pal.accent
 		}
 		marks.found(img, l, cx-w/2+shift, y, flowSize, bold)
 		r.str(img, l, cx-w/2+shift, y, flowSize, bold, text)

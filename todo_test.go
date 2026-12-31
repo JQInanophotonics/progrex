@@ -241,12 +241,12 @@ func TestTermColorsFollowTheme(t *testing.T) {
 			t.Fatalf("apply(%q) = false", r)
 		}
 	}
-	if tc.apply("4;5;rgb:ffff/0000/0000") {
-		t.Error("palette entries other than red, green and blue should be ignored")
+	if tc.apply("4;6;rgb:ffff/0000/0000") {
+		t.Error("palette entries the pane doesn't use should be ignored")
 	}
 	tc.apply("4;1;rgb:cccc/6666/6666")
 	tc.apply("4;2;rgb:b5b5/bdbd/6868")
-	if p := tc.palette("terminal"); p.bad() != rgb(204, 102, 102) || p.good() != rgb(181, 189, 104) || p.seeThrough().bad() != p.bad() {
+	if p := tc.palette("terminal"); p.bad() != rgb(204, 102, 102) || p.good() != rgb(181, 189, 104) {
 		t.Errorf("red %v and green %v aren't the theme's", p.bad(), p.good())
 	}
 	p := tc.palette("terminal")
@@ -258,6 +258,25 @@ func TestTermColorsFollowTheme(t *testing.T) {
 	}
 	if tc.palette("light") != lightPalette || tc.palette("dark") != darkPalette {
 		t.Error("explicit themes should ignore the terminal")
+	}
+}
+
+// A new theme in Rex changes every color, and none stays from the last one.
+func TestNewThemeChangesEveryColor(t *testing.T) {
+	var tc termColors
+	look := func(replies ...string) []color.RGBA {
+		for _, r := range replies {
+			tc.apply(r)
+		}
+		p := tc.palette("terminal")
+		return []color.RGBA{p.bg, p.text, p.doneText, p.divider, p.box, p.accent, p.good(), p.bad()}
+	}
+	a := look("10;rgb:4c/4f/69", "11;rgb:ef/f1/f5", "4;1;rgb:d2/0f/39", "4;2;rgb:40/a0/2b", "4;3;rgb:df/8e/1d", "4;4;rgb:1e/66/f5")
+	b := look("10;rgb:20/23/28", "11;rgb:ff/ff/ff", "4;1;rgb:c6/24/2c", "4;2;rgb:14/66/1e", "4;3;rgb:99/5c/00", "4;4;rgb:0b/60/ed")
+	for i := range a {
+		if a[i] == b[i] {
+			t.Errorf("color %d stayed %v", i, a[i])
+		}
 	}
 }
 
@@ -872,7 +891,7 @@ func TestClearRenderPaintsNoBackground(t *testing.T) {
 	l, _ := parseMarkdown("# Plan\n- [~] active\n- [ ] pending\n")
 	// Clear renders follow a terminal theme, whose tints are accent mixes.
 	pal := themedPalette(rgb(220, 222, 226), rgb(17, 18, 22), rgb(84, 136, 238))
-	r := &renderer{fonts: fonts, scale: 2, pal: pal.seeThrough(), clear: true}
+	r := &renderer{fonts: fonts, scale: 2, pal: pal, clear: true}
 	img := r.Render(l, 400, 200, 0)
 	rows, _ := layout(l)
 	at := func(x, y float64) color.RGBA { return img.RGBAAt(int(x*2), int(y*2)) }
@@ -883,16 +902,16 @@ func TestClearRenderPaintsNoBackground(t *testing.T) {
 	if c := at(marginLeft+indent+boxCenter, rows[2].center); c.A != 0 {
 		t.Errorf("pending box's middle = %v, want transparent", c)
 	}
-	// The active box is solid, and the glow around it see-through.
+	// The active box is solid, and the glow around it solid too.
 	if c := at(marginLeft+indent+boxCenter, rows[1].center); c != r.pal.accent {
 		t.Errorf("active box = %v, want the accent", c)
 	}
-	if c := at(marginLeft+indent+boxCenter, rows[1].center+boxSize/2+1.5); c.A == 0 || c.A == 255 {
-		t.Errorf("glow = %v, want see-through", c)
+	if c := at(marginLeft+indent+boxCenter, rows[1].center+boxSize/2+1.5); c.A != 255 || c == r.pal.accent {
+		t.Errorf("glow = %v, want a solid tint", c)
 	}
-	// The grays are see-through too, like the pending box's outline.
-	if c := at(marginLeft+indent+boxCenter-boxSize/2+0.25, rows[2].center); c.A == 0 || c.A == 255 {
-		t.Errorf("box outline = %v, want see-through", c)
+	// So are the grays, like the pending box's outline.
+	if c := at(marginLeft+indent+boxCenter-boxSize/2+0.25, rows[2].center); c.A != 255 {
+		t.Errorf("box outline = %v, want it solid", c)
 	}
 	// Over its background it looks the same as the painted render.
 	r.clear, r.pal = false, pal
@@ -1029,8 +1048,8 @@ func TestActiveItemStandsOut(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 100, 60))
 	g := glowShape{cx: 25, cy: 15, w: 20, h: 10, rad: 3, reach: 5}
 	r.glow(img, g, 0.5)
-	in, near, far := img.RGBAAt(50, 30).A, img.RGBAAt(50, 42).A, img.RGBAAt(50, 48).A
-	if in != 0 || near <= far || far == 0 || img.RGBAAt(50, 52).A != 0 {
+	in, near, far := img.RGBAAt(50, 30).A, img.RGBAAt(50, 42).R, img.RGBAAt(50, 48).R // white is 255
+	if in != 0 || near >= far || far == 255 || img.RGBAAt(50, 52).A != 0 {
 		t.Errorf("glow inside %d, near %d, far %d", in, near, far)
 	}
 	// The dots move after its text, and a long one leaves them room.

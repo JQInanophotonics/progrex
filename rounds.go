@@ -287,7 +287,7 @@ func (r *renderer) passRow(img *image.RGBA, it *Item, left, right, cy float64, m
 	r.text(img, fmt.Sprint(it.num), left+noteX, y, false, r.pal.doneText, 0)
 	col := r.pal.verdict(it.verdict)
 	if it.verdict == "running" {
-		col = r.pal.accent
+		col = r.pal.ink()
 	}
 	w := r.textWidth(it.verdict, false, 0)
 	r.text(img, it.verdict, right-w, y, false, col, 0)
