@@ -21,6 +21,8 @@ type planWord struct {
 	edges []float64 // the left edge of each letter, and the right one of the last
 	y     float64
 	space bool
+	row   int  // of a table
+	cell  bool // the last of its cell
 }
 
 func (w *planWord) x0() float64 { return w.edges[0] }

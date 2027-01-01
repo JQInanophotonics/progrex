@@ -1286,7 +1286,14 @@ func runView(name string, opt viewOptions) error {
 			say("Can't tell which pane the agent is in", 8*time.Second)
 			return
 		}
-		first, notes := rv.message(d)
+		all := list
+		if l, err := loadList(path); err == nil {
+			all = withExtras(l, nil, nil) // the notes can be in what's folded
+		}
+		right := float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale - marginRight
+		r := &renderer{fonts: fonts, scale: scale}
+		r.wrapList(all, right)
+		first, notes := rv.message(d, all.Plan, func(n note) (string, string) { return r.where(all, right, n) })
 		_ = writeState(sentPath(name), []byte(first+"\n"+notes+"\n"))
 		version := planVersion(list.Plan)
 		sending, said = true, "Sending"

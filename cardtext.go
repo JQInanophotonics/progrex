@@ -26,7 +26,7 @@ func stepKey(key string) string {
 // doc is the card's text: a block for the title and one for each todo.
 func (r *renderer) cardDoc(c card) planDoc {
 	var all []stop
-	add := func(lines []string, x, y float64, bold bool) {
+	add := func(it *Item, lines []string, x, y float64, bold bool) {
 		b := &block{}
 		for i, line := range lines {
 			at := 0
@@ -43,13 +43,13 @@ func (r *renderer) cardDoc(c card) planDoc {
 			}
 		}
 		half := float64(len(lines)) * lineH / 2
-		all = append(all, stop{block: b, y: y - lineH/2 + half, half: half})
+		all = append(all, stop{row: row{item: it}, block: b, y: y - lineH/2 + half, half: half})
 	}
-	add(c.title, c.x0+cardPad, c.y0+cardPad+lineH/2-2, true)
+	add(nil, c.title, c.x0+cardPad, c.y0+cardPad+lineH/2-2, true)
 	for i := range c.items {
 		if it := &c.items[i]; it.kind == kindTask {
 			lines, _ := itemLines(it)
-			add(lines, c.x0+cardPad+textX, c.rows[i], it.Status == StatusActive)
+			add(it, lines, c.x0+cardPad+textX, c.rows[i], it.Status == StatusActive)
 		}
 	}
 	return docOf(all)

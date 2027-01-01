@@ -59,6 +59,9 @@ The user comments in the pane on words of the plan and on steps of the graph,
 where they also see each step's todo, so give every step one. Then they click
 Approve or Request changes. Their decision arrives as a message that starts with
 "I reviewed the plan in progrex", with their notes.
+Each note says where it is: the line of the plan's file, or the step of the
+flowchart and the todo's `{#ID}`, then the text there with what they selected
+between `⟦` and `⟧`. Change that place, not other places with the same words.
 
 - Asked for changes: change the plan, link it again with `progrex plan`, and wait
   for the next message.

@@ -94,6 +94,7 @@ type block struct {
 	// Where it was last put: its top from the plan's, and its height.
 	top, tall float64
 	words     []planWord
+	src       []srcLine // where it is in the file: its lines, a table's rows, or a flowchart's first line
 }
 
 var inlineRE = regexp.MustCompile("\\*\\*(.+?)\\*\\*|`(.+?)`")
@@ -133,6 +134,7 @@ func parsePlan(src string) (title string, out []block) {
 	open := false // the last block is a paragraph or item that can go on
 	for i := 0; i < len(lines); i++ {
 		t := strings.TrimSpace(lines[i])
+		had, at := len(out), i+1
 		switch {
 		case t == "":
 			open = false
@@ -174,6 +176,7 @@ func parsePlan(src string) (title string, out []block) {
 					row = append(row, inline(strings.TrimSpace(c)))
 				}
 				b.table = append(b.table, row)
+				b.src = append(b.src, srcLine{0, i + 1})
 			}
 			i--
 			out = append(out, b)
@@ -185,9 +188,18 @@ func parsePlan(src string) (title string, out []block) {
 			out, open = append(out, block{kind: blockItem, mark: "•", runs: inline(ulRE.FindStringSubmatch(t)[1])}), true
 		case open:
 			b := &out[len(out)-1]
+			b.src = append(b.src, srcLine{count(b.runs), i + 1})
 			b.runs = append(b.runs, inline(" "+t)...)
 		default:
 			out, open = append(out, block{kind: blockPara, runs: inline(t)}), true
+		}
+		for k := had; k < len(out); k++ {
+			if b := &out[k]; b.src == nil {
+				b.src = []srcLine{{0, at}}
+				if strings.HasPrefix(t, "```") { // after the fence, a line each
+					b.src[0].line += 1 + k - had
+				}
+			}
 		}
 	}
 	return title, out
@@ -364,7 +376,10 @@ func (r *renderer) planTable(img *image.RGBA, rows [][][]textRun, x, y, w float6
 	}
 	y0 := y
 	var lines []float64
-	rec := r.rec
+	rec, had := r.rec, 0
+	if rec != nil {
+		had = len(*rec)
+	}
 	for i, row := range rows {
 		n := 1
 		r.rec = nil // only to count the lines
@@ -384,8 +399,13 @@ func (r *renderer) planTable(img *image.RGBA, rows [][][]textRun, x, y, w float6
 					col = r.gray(0.6)
 				}
 				r.flowText(img, cell, cx+padX, y+padY+bodyLine/2, want[c]-2*padX, size, col)
-				if rec != nil && len(*rec) > 0 {
-					(*rec)[len(*rec)-1].space = true
+				if rec != nil && len(*rec) > had {
+					last := &(*rec)[len(*rec)-1]
+					last.space, last.cell = true, true
+					for k := had; k < len(*rec); k++ {
+						(*rec)[k].row = i
+					}
+					had = len(*rec)
 				}
 				cx += want[c]
 			}

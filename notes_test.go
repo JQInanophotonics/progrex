@@ -37,15 +37,16 @@ func TestNotesPutAndMessage(t *testing.T) {
 	rv.put(note{"a", "Step A", " first "})
 	rv.put(note{"b", "Step B", "second\nline"})
 	rv.put(note{"a", "Step A", "changed"})
-	first, notes := rv.message(change)
-	if notes != "- Step A: changed\n- Step B: second line" || !strings.Contains(first, "wait for me to approve") {
+	here := func(n note) (string, string) { return "at " + n.Key, "" }
+	first, notes := rv.message(change, "/p.md", here)
+	if !strings.HasPrefix(notes, "Notes on /p.md") || !strings.HasSuffix(notes, "\n\n1. at a\n   Comment: changed\n\n2. at b\n   Comment: second line") || !strings.Contains(first, "wait for me to approve") {
 		t.Errorf("%q %q", first, notes)
 	}
 	rv.put(note{"a", "Step A", "  "})
 	if len(rv.Notes) != 1 || rv.at("a") >= 0 {
 		t.Errorf("an emptied note stays: %+v", rv.Notes)
 	}
-	if first, _ := (&review{}).message(approve); !strings.Contains(first, "approved") {
+	if first, _ := (&review{}).message(approve, "", here); !strings.Contains(first, "approved") {
 		t.Error(first)
 	}
 }

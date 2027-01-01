@@ -105,8 +105,9 @@ const (
 	remark // notes while the work is under way
 )
 
-// message is what the agent gets: what the user decided, and their notes.
-func (rv *review) message(d decision) (first, notes string) {
+// message is what the agent gets: what the user decided, and their notes on the
+// plan, each with where it is.
+func (rv *review) message(d decision, plan string, where func(note) (place, text string)) (first, notes string) {
 	switch d {
 	case approve:
 		first = "I reviewed the plan in progrex: approved, go ahead."
@@ -118,9 +119,18 @@ func (rv *review) message(d decision) (first, notes string) {
 	case remark:
 		first = "My notes on the plan, from progrex:"
 	}
+	if len(rv.Notes) == 0 {
+		return first, ""
+	}
 	var b strings.Builder
-	for _, n := range rv.Notes {
-		fmt.Fprintf(&b, "- %s: %s\n", n.About, plain(n.Text))
+	fmt.Fprintf(&b, "Notes on %s (%s %s marks the text I selected):\n", plan, markOpen, markClose)
+	for i, n := range rv.Notes {
+		place, text := where(n)
+		fmt.Fprintf(&b, "\n%d. %s\n", i+1, place)
+		if text != "" {
+			fmt.Fprintf(&b, "   Text: %s\n", text)
+		}
+		fmt.Fprintf(&b, "   Comment: %s\n", plain(n.Text))
 	}
 	return first, strings.TrimRight(b.String(), "\n")
 }
