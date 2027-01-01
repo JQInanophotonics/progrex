@@ -280,19 +280,18 @@ func TestNewThemeChangesEveryColor(t *testing.T) {
 	}
 }
 
-func TestThemedPaletteMatchesDesignOnWhite(t *testing.T) {
-	p := themedPalette(lightPalette.text, lightPalette.bg, lightPalette.accent)
-	near := func(a, b color.RGBA) bool {
-		d := func(x, y uint8) int { return max(int(x), int(y)) - min(int(x), int(y)) }
-		return d(a.R, b.R) <= 6 && d(a.G, b.G) <= 6 && d(a.B, b.B) <= 6
-	}
+// The grays sit at the same place between the text and the background in every
+// theme: a light one and a dark one that swap the two get mirrored grays.
+func TestGraysAreTheSameInEveryTheme(t *testing.T) {
+	a, b := rgb(40, 40, 40), rgb(240, 240, 240)
+	light, dark := themedPalette(a, b, rgb(0, 0, 200)), themedPalette(b, a, rgb(0, 0, 200))
 	for name, pair := range map[string][2]color.RGBA{
-		"divider": {p.divider, lightPalette.divider},
-		"box":     {p.box, lightPalette.box},
-		"done":    {p.doneText, lightPalette.doneText},
+		"divider": {light.divider, dark.divider},
+		"box":     {light.box, dark.box},
+		"done":    {light.doneText, dark.doneText},
 	} {
-		if !near(pair[0], pair[1]) {
-			t.Errorf("%s = %v, want about %v", name, pair[0], pair[1])
+		if d := int(pair[0].R) + int(pair[1].R) - 280; d < -1 || d > 1 {
+			t.Errorf("%s = %v in a light theme, %v in a dark one", name, pair[0], pair[1])
 		}
 	}
 }

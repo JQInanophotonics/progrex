@@ -248,7 +248,7 @@ func (r *renderer) loopPanel(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float
 	p := r.path(img)
 	p.poly(l.outline(x0, y0))
 	if l == f.current() {
-		p.fill(r.tint(0.05))
+		p.fill(r.tint(0.1))
 	} else {
 		p.fill(r.gray(0.04 + 0.03*float64(l.depth)))
 	}
@@ -256,12 +256,12 @@ func (r *renderer) loopPanel(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float
 
 // drawLoop draws l's frame and label, stronger while the work is inside it.
 func (r *renderer) drawLoop(img *image.RGBA, f *flow, l *flowLoop, x0, y0 float64) {
-	line, text := r.gray(0.3), r.gray(0.65)
+	line, text := r.gray(0.5), r.gray(0.8)
 	if l == f.current() {
-		line, text = r.tint(0.45), r.pal.ink()
+		line, text = r.pal.accent, r.pal.ink()
 	}
 	pts := l.outline(x0, y0)
-	r.stroke(img, line, 0.3, append(pts, pts[0], pts[1])...)
+	r.stroke(img, line, 0.45, append(pts, pts[0], pts[1])...)
 	// An arrow that goes around.
 	const rad = 5.0
 	cx, cy := x0+l.x+rad, y0+l.y

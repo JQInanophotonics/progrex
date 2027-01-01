@@ -25,7 +25,7 @@
           # override the builder's go rather than the package's.
           progrex = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
             pname = "progrex";
-            version = "0.1.4-unstable-${builtins.substring 0 8 self.lastModifiedDate}";
+            version = "0.1.5-unstable-${builtins.substring 0 8 self.lastModifiedDate}";
             src = self;
             vendorHash = "sha256-PDir8C1PUc69/6xkH9JlmQ84qpd8OuT/gdAWyHcqV+4=";
             meta = {

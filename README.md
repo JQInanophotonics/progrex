@@ -39,7 +39,7 @@ and the empty blocks are the rounds left.
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
 
-The colors are your theme's own:
+The colors are your theme's own, used the same way in a light theme and a dark one:
 
 - **Blue** is where the agent is: the running step, the loop it's in, and the
   arrows it could take next.

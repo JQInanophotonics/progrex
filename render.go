@@ -87,9 +87,8 @@ func rgb(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }
 
 // themedPalette derives the design's colors from a terminal theme: text in
 // the foreground color, grays mixed from foreground toward background in the
-// same proportions as the reference, and the theme's blue as the accent.
+// same proportions in every theme, and the theme's blue as the accent.
 func themedPalette(fg, bg, accent color.RGBA) palette {
-	doneT, dividerT, boxT := grayMix(bg)
 	check := bg // on the accent: whichever is easier to read
 	if contrast(fg, accent) > contrast(bg, accent) {
 		check = fg
@@ -98,24 +97,13 @@ func themedPalette(fg, bg, accent color.RGBA) palette {
 		bg:       bg,
 		title:    fg,
 		text:     fg,
-		doneText: mix(fg, bg, doneT),
-		divider:  mix(fg, bg, dividerT),
-		box:      mix(fg, bg, boxT),
+		doneText: mix(fg, bg, 0.48),
+		divider:  mix(fg, bg, 0.84),
+		box:      mix(fg, bg, 0.62),
 		accent:   accent,
 		activeBg: mix(accent, bg, 0.84),
 		check:    check,
 	}
-}
-
-// grayMix is how far from the foreground toward the background each gray
-// sits: done text, dividers, checkboxes.
-func grayMix(bg color.RGBA) (doneT, dividerT, boxT float64) {
-	if luminance(bg) < 0.18 {
-		// Dim grays read darker on a dark background; keep them visible.
-		return 0.48, 0.84, 0.62
-	}
-	// Measured on the light reference.
-	return 0.56, 0.895, 0.74
 }
 
 // ink is the accent for text and thin lines: toward the text's color as far
