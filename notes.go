@@ -229,6 +229,9 @@ func (s stop) about() string {
 		if s.block.kind == blockTable {
 			kind = "Table"
 		}
+		if s.spans {
+			return fmt.Sprintf("%q", s.quote)
+		}
 		if s.quote != "" {
 			return fmt.Sprintf("%q, in the %s %q", s.quote, strings.ToLower(kind), string(t))
 		}
@@ -443,7 +446,7 @@ func (r *renderer) drawReviewBar(b reviewBar, widthPx, heightPx int) *image.RGBA
 		r.fillRoundRect(img, bt.x0, cy-13, bt.x1, cy+13, 7, fill)
 		r.str(img, bt.label, bt.x0+12, cy+4.6, 13, weightBold, text)
 	}
-	say := "Click or drag to comment"
+	say := "Select text or click a step to comment"
 	switch {
 	case b.notes == 1:
 		say = "1 note"

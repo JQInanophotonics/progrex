@@ -117,7 +117,8 @@ type renderer struct {
 	edit  *noteEdit
 	waits bool
 	rec   *[]planWord // where the words of the block being measured go
-	lit   []wordRange // the ones to highlight in the block being drawn
+	on    textMarks   // what to draw on the plan's text
+	now   *block      // the block of it being drawn
 	nth   int         // the word it's at
 	// clear leaves the background transparent, so the pane's own shows
 	// through. What's drawn on it is solid all the same.
@@ -335,6 +336,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
 
 	s := r.scale
 	r.wrapList(l, float64(widthPx)/s-marginRight)
+	r.markText(l)
 	rows, contentH := layout(l)
 	geo := r.geo
 	if len(geo) != len(rows) {

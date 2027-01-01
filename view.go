@@ -184,15 +184,14 @@ func activeID(l *List) int {
 	return 0
 }
 
-// wordDrag is where the button went down in the plan's text.
-type wordDrag struct {
-	block string // the block's key
-	word  int    // the word of it, or -1 when it's somewhere else
-	on    bool   // right on the word, not only near it
-	moved bool   // it's selecting words
-	more  bool   // it adds to what's selected
-	col   int
-	row   int
+// textDrag is a selection being made in the plan's text.
+type textDrag struct {
+	on    bool // the button is down
+	unit  int  // 1 letters, 2 words, 3 whole blocks: how many clicks there were
+	a, b  int  // what the first press took
+	moved bool
+	x, y  float64 // where that was
+	at    time.Time
 }
 
 // sendNews is how sending the notes is going.
@@ -229,7 +228,7 @@ func runView(name string, opt viewOptions) error {
 	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2031h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[>1u")
 	w.Flush()
 	defer func() {
-		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?2031l\x1b[?25h\x1b[?1049l")
+		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?2031l\x1b[?25h\x1b[?1049l")
 		w.Flush()
 	}()
 
@@ -326,6 +325,8 @@ func runView(name string, opt viewOptions) error {
 		bands     [2]int      // the faded top and bottom edge images, 0 for none
 		shownKey  string      // what's on screen, to skip placing it again
 		lastStrip time.Time   // when the last one went out
+		stripLook string      // what they showed
+		snap      bool        // a saved note: show its row at once
 		geoToH    float64
 		geoGen    int
 
@@ -365,7 +366,8 @@ func runView(name string, opt viewOptions) error {
 		barWas    string // which bar showed last: find, review or none
 		sentC     = make(chan sendNews, 8)
 		typed     <-chan time.Time // draws what was typed in a burst
-		drag      = wordDrag{word: -1}
+		drag      textDrag
+		pixels    pixelMouse
 
 		// "No matching items" fades in as the last rows fold away.
 		emptyA, emptyTo float64
@@ -500,7 +502,8 @@ func runView(name string, opt viewOptions) error {
 					named = t
 					go namePane(os.Getenv("REX_BLOCK"), t)
 				}
-				if _, ok := findStop(stops(l), sel); !ok {
+				wrap(l) // it needs to know where the words are
+				if !hasStop(stops(l), sel) {
 					sel = ""
 				}
 				peek = peek && strings.HasPrefix(sel, "step ")
@@ -525,6 +528,9 @@ func runView(name string, opt viewOptions) error {
 				var from []rowGeo
 				if started {
 					from = arrivalGeo(old, oldGeo, list)
+				}
+				if snap {
+					from, snap = nil, false
 				}
 				if from != nil && !slices.Equal(from, geoTo) {
 					geo = from
@@ -647,11 +653,19 @@ func runView(name string, opt viewOptions) error {
 		if geo == nil {
 			_, contentH = layout(list)
 		}
+		still := shown == target && !find.open && !resized && (waits || edit != nil || isLetters(sel))
+		look := fmt.Sprint(geoGen, offsetPx, widthPx, viewPx, pal, clear)
 		if moving && !force && time.Since(lastStrip) < foldFrame {
 			// The easing runs every animFrame, but a fresh picture goes out
 			// at most every foldFrame: decoding them is the terminal's cost.
-		} else if moving {
-			// Mid-fold: the view as strips, sending only the ones that changed.
+		} else if still && !moving && !force && !changed && strips.active() && look == stripLook {
+			// It's what's there.
+		} else if moving || still {
+			// Mid-fold, or while the user reviews the plan: the view as strips,
+			// sending only the ones that changed.
+			if stripLook = look; force {
+				strips.key = "" // all of them again
+			}
 			lastStrip = time.Now()
 			img := newRenderer().Render(list, widthPx, viewPx, float64(offsetPx)/scale)
 			if fr := fadeRowsFor(scale, cellH, rows); fr > 0 && maxOffset > 0 {
@@ -1192,7 +1206,9 @@ func runView(name string, opt viewOptions) error {
 			return
 		}
 		if save {
-			rv.put(note{edit.key, edit.about, edit.field.text})
+			if rv.put(note{edit.key, edit.about, edit.field.text}); geo == nil {
+				snap = true
+			}
 			if err := saveReview(name, rv); err != nil {
 				said, saidUntil = "Not saved: "+err.Error(), time.Now().Add(8*time.Second)
 			}
@@ -1203,7 +1219,7 @@ func runView(name string, opt viewOptions) error {
 		draw(false)
 	}
 	commentSelected := func() {
-		if _, _, _, part := splitPart(sel); part {
+		if isLetters(sel) {
 			if st, ok := findStop(stops(list), sel); ok {
 				comment(st)
 			}
@@ -1374,105 +1390,86 @@ func runView(name string, opt viewOptions) error {
 			act(st)
 		}
 	}
-	// textAt is the block of the plan's text at a cell, and where in it that is.
-	textAt := func(col, row int) (st stop, x, y float64, ok bool) {
-		if row > listRows || geo != nil && find.open {
-			return st, 0, 0, false
-		}
-		x = (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
-		y = shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
-		if edit != nil {
-			r := &renderer{fonts: fonts, scale: scale, edit: edit}
-			_, h := layout(list)
-			if c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h); ok && c.covers(x, y, 0) {
-				return st, 0, 0, false
-			}
-		}
-		for _, st := range stops(list) {
-			if st.block != nil && math.Abs(st.y-y) <= st.half+3 {
-				return st, x, y, true
-			}
-		}
-		return st, 0, 0, false
+	// onNote says whether a point is on the note being written.
+	onNote := func(x, y float64) bool {
+		r := &renderer{fonts: fonts, scale: scale, edit: edit}
+		_, h := layout(list)
+		c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
+		return ok && c.covers(x, y, 0)
 	}
-	// selectTo selects from the word the button went down on to the one at a cell.
-	selectTo := func(col, row int) {
-		st, ok := findStop(stops(list), drag.block)
-		if !ok {
-			return
+	// unitAt is what a press with that many clicks takes at a point.
+	unitAt := func(d *planDoc, unit int, x, y float64) (a, b int) {
+		gap, letter, _ := d.at(x, y)
+		switch unit {
+		case 2:
+			return d.wordOf(letter)
+		case 3:
+			return d.blockOf(letter)
 		}
-		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
-		y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
-		to, _ := st.wordAt(x, y)
-		if key := wordsKey(drag.block, drag.word, to); key != sel {
-			sel, peek = key, false
-			geoGen++
-			if len(events) > 0 {
-				typed = time.After(15 * time.Millisecond)
-			} else {
-				draw(false)
-			}
-		}
+		return gap, gap
 	}
-	// mouse follows the button over the plan's text: a click takes a word,
-	// dragging takes more of them, and so does a click on another word before
-	// anything is written. Letting go starts a note on them. It says whether
-	// the event was for that.
+	// mouse selects in the plan's text as a text editor does. Letting go of a
+	// selection starts a note on it, and a plain click only clears it. It says
+	// whether the event was for that.
 	mouse := func(ev termEvent) bool {
-		switch {
-		case ev.mouse == mouseDown:
-			drag = wordDrag{word: -1}
-			st, x, y, ok := textAt(ev.col, ev.row)
-			if !ok || sending {
+		if ev.mouse == mouseNone && !ev.click || find.open {
+			return ev.mouse != mouseNone
+		}
+		x, y := ev.x/scale, shown+ev.y/scale
+		switch ev.mouse {
+		case mouseDown:
+			was := drag
+			drag = textDrag{x: x, y: y, at: time.Now(), unit: 1}
+			if ev.row > listRows || sending || edit != nil && onNote(x, y) {
 				return true
 			}
-			at, on := st.wordAt(x, y)
-			drag = wordDrag{block: st.key, word: at, on: on, col: ev.col, row: ev.row}
-			if edit != nil && on && strings.TrimSpace(edit.field.text) == "" {
-				if of, a, b, ok := splitPart(edit.key); ok && of == st.key && (at < a || at > b) {
-					drag.more, drag.word = true, a
-					if at < a {
-						drag.word = b
-					}
-				}
-			}
-			return true
-		case ev.mouse == mouseDrag:
-			if drag.word < 0 || !drag.moved && ev.col == drag.col && ev.row == drag.row {
+			geo = nil // still unfolding: skip to the end of it
+			d := docOf(stops(list))
+			if _, _, in := d.at(x, y); !in {
 				return true
 			}
-			if !drag.moved {
-				endNote(true)
-				scrollTo(target) // hold still
-				drag.moved = true
+			if was.unit > 0 && !was.moved && time.Since(was.at) < 450*time.Millisecond && math.Hypot(x-was.x, y-was.y) < 6 {
+				drag.unit = was.unit%3 + 1
 			}
-			selectTo(ev.col, ev.row)
-			return true
-		case drag.word >= 0 && (ev.click || ev.mouse == mouseUp):
-			d := drag
-			if moved := d.moved || ev.col != d.col || ev.row != d.row; !moved && !d.on {
-				drag = wordDrag{word: -1}
-				return false // beside the words: all of them
-			} else if !moved && !d.more {
-				for _, n := range rv.Notes { // a note on this word opens
-					if of, a, b, ok := splitPart(n.Key); ok && of == d.block && a <= d.word && d.word <= b {
-						was := edit != nil && edit.key == n.Key
-						endNote(true)
-						drag = wordDrag{word: -1}
-						if sel = n.Key; !was {
-							commentSelected()
-						}
-						return true
-					}
-				}
-			}
+			drag.on = true
 			endNote(true)
-			selectTo(ev.col, ev.row)
-			drag = wordDrag{word: -1}
-			commentSelected()
+			scrollTo(target) // hold still
+			drag.a, drag.b = unitAt(&d, drag.unit, x, y)
+			sel, peek = d.key(drag.a, drag.b), false
+			geoGen++
+			draw(false)
+			return true
+		case mouseDrag:
+			if !drag.on || !drag.moved && math.Hypot(x-drag.x, y-drag.y) < 2 {
+				return true
+			}
+			d := docOf(stops(list))
+			if ev.first && !drag.moved && drag.unit == 1 { // more exactly where it started
+				drag.a, drag.b = unitAt(&d, 1, x, y)
+				drag.x, drag.y = x, y
+				return true
+			}
+			drag.moved = true
+			a, b := unitAt(&d, drag.unit, x, y)
+			if key := d.key(min(a, drag.a), max(b, drag.b)); key != sel {
+				sel = key
+				geoGen++
+				if len(events) > 0 {
+					typed = time.After(5 * time.Millisecond) // the mouse has moved on already
+				} else {
+					draw(false)
+				}
+			}
 			return true
 		}
-		return ev.mouse != mouseNone
+		if !drag.on {
+			return ev.mouse != mouseNone
+		}
+		drag.on = false
+		if isLetters(sel) {
+			commentSelected()
+		}
+		return true
 	}
 	// clicked acts on the row under a click.
 	clicked := func(col, row int) {
@@ -1543,8 +1540,7 @@ func runView(name string, opt viewOptions) error {
 					return
 				}
 				if st.block != nil {
-					comment(st)
-					return
+					return // mouse selects in it
 				}
 				if st.step != nil {
 					open := st.step.opens() && (!peek || sel != st.key)
@@ -1854,9 +1850,10 @@ func runView(name string, opt viewOptions) error {
 				if colors.apply(ev.osc) && repaint == nil && colors.palette() != pal {
 					repaint = time.After(colorSettle)
 				}
-			case mouse(ev):
-			case ev.click:
-				clicked(ev.col, ev.row)
+			case ev.mouse != mouseNone || ev.click:
+				if ev = pixels.place(ev, lastSize, w); !mouse(ev) && ev.click {
+					clicked(ev.col, ev.row)
+				}
 			case ev.scroll != scrollNone:
 				scrollBy(ev.scroll)
 			case ev.paste != "":

@@ -1,49 +1,67 @@
 package main
 
-import "testing"
+import (
+	"bufio"
+	"io"
+	"testing"
+)
 
-func TestSelectWords(t *testing.T) {
+func TestSelectText(t *testing.T) {
 	l := notedList(t)
 	out, all, r := shownList(t, l, review{})
-	find := func(text string) stop {
-		st, ok := findStop(all, "text "+text)
-		if !ok {
-			t.Fatalf("no block %q", text)
-		}
-		return st
+	d := docOf(all)
+	if s := string(d.r); s != "Change one thing per round.\nmeasure first\na b 1 2\n" {
+		t.Fatalf("%q", s)
 	}
-	para := find("Change one thing per round.")
-	for i, w := range []string{"Change", "one", "thing", "per", "round."} {
-		if got := para.block.words[i]; got.s != w {
-			t.Fatalf("word %d is %q, not %q", i, got.s, w)
-		}
-		pw := para.block.words[i]
-		if at, on := para.wordAt(marginLeft+indent+(pw.x0+pw.x1)/2, para.y-para.half+pw.y); at != i || !on {
-			t.Errorf("at %q it finds word %d", w, at)
+	// Each letter's left edge finds the gap before it, and its middle the letter.
+	for _, b := range d.blocks {
+		for _, w := range b.block.words {
+			for k := range w.r {
+				x, y := marginLeft+indent+w.edges[k], b.y-b.half+w.y
+				gap, _, in := d.at(x+0.1, y)
+				_, letter, _ := d.at(x+(w.edges[k+1]-w.edges[k])/2, y)
+				if want := b.off + w.off + k; gap != want || letter != want || !in {
+					t.Errorf("%q letter %d: gap %d, letter %d, want %d", string(w.r), k, gap, letter, want)
+				}
+			}
 		}
 	}
 	for _, c := range []struct {
-		block string
 		a, b  int
 		about string
 	}{
-		{para.key, 1, 1, `"one", in the text "Change one thing per round."`},
-		{para.key, 3, 1, `"one thing per", in the text "Change one thing per round."`},
-		{find("a b 1 2").key, 3, 3, `"2", in the table "a b 1 2"`},
-		{find("measure first").key, 1, 1, `"first", in the text "measure first"`},
+		{7, 10, `"one", in the text "Change one thing per round."`},
+		{9, 13, `"e th", in the text "Change one thing per round."`},
+		{17, 6, `"one thing", in the text "Change one thing per round."`}, // without the spaces
+		{21, 35, `"round. measure"`},                                      // over two paragraphs
+		{48, 49, `"2", in the table "a b 1 2"`},
 	} {
-		key := wordsKey(c.block, c.a, c.b)
+		key := d.key(c.a, c.b)
 		st, ok := findStop(all, key)
 		if !ok || st.about() != c.about || !st.notable() {
 			t.Errorf("%q: %v %s", key, ok, st.about())
+			continue
 		}
 		r.edit = &noteEdit{key: key}
 		if card, ok := r.noteCard(out, 400, 900); !ok || card.y0 < st.y+st.half {
-			t.Errorf("%q: the note covers the words", key)
+			t.Errorf("%q: the note covers the text", key)
 		}
 	}
-	if _, ok := findStop(all, wordsKey(para.key, 2, 99)); ok {
-		t.Error("found words past the end")
+	if d.key(6, 7) != "" || d.key(9, 9) != "" {
+		t.Error("a space, or nothing, is selected")
+	}
+	if a, b := d.wordOf(22); string(d.r[a:b]) != "round" {
+		t.Errorf("the word is %q", string(d.r[a:b]))
+	}
+	if a, b := d.blockOf(30); string(d.r[a:b]) != "measure first" {
+		t.Errorf("the block is %q", string(d.r[a:b]))
+	}
+	// It finds the letters again after the plan changes, if there's one place.
+	if a, _, ok := d.find("letters 2 5 one"); !ok || a != 7 {
+		t.Error("lost moved text")
+	}
+	if _, _, ok := d.find("letters 2 5 gone"); ok {
+		t.Error("found text that isn't there")
 	}
 }
 
@@ -52,5 +70,27 @@ func TestDragEvents(t *testing.T) {
 	(&keyDecoder{}).feed([]byte("\x1b[<0;3;4M\x1b[<32;9;4M\x1b[<32;9;5M\x1b[<0;9;5m"), func(e termEvent) { got = append(got, e) })
 	if len(got) != 4 || got[0].mouse != mouseDown || got[1].mouse != mouseDrag || got[2].row != 5 || got[3].mouse != mouseUp || got[3].click {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestPixelMouse(t *testing.T) {
+	ws := winSize{rows: 50, cols: 60, xpix: 960, ypix: 1700}
+	w := bufio.NewWriter(io.Discard)
+	for _, c := range []struct {
+		name      string
+		next      termEvent // what comes after a press in cell 20, 3
+		state     int
+		col, row  int
+		wantClick bool
+	}{
+		{"pixels", termEvent{mouse: mouseUp, col: 310, row: 80}, 2, 20, 3, true},
+		{"still cells", termEvent{click: true, col: 20, row: 3}, 1, 20, 3, true},
+		{"some other unit", termEvent{mouse: mouseUp, col: 620, row: 160}, 3, 20, 3, true},
+	} {
+		var p pixelMouse
+		p.place(termEvent{mouse: mouseDown, col: 20, row: 3}, ws, w)
+		if ev := p.place(c.next, ws, w); p.state != c.state || ev.col != c.col || ev.row != c.row || ev.click != c.wantClick {
+			t.Errorf("%s: state %d, %+v", c.name, p.state, ev)
+		}
 	}
 }

@@ -233,7 +233,7 @@ func (r *renderer) flowText(img *image.RGBA, runs []textRun, x, y, maxW, size fl
 			}
 			ly := y + float64(n-1)*bodyLine
 			if bare != "" {
-				r.word(img, bare, x+cx, x+cx+r.widthAt(w, sz, ru.w), ly, r.widthAt(bare, sz, ru.w))
+				r.word(img, bare, x+cx, x+cx+r.widthAt(w, sz, ru.w), ly, sz, ru.w)
 			} else if r.rec != nil && len(*r.rec) > 0 {
 				(*r.rec)[len(*r.rec)-1].space = true
 			}
@@ -275,7 +275,7 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 		key := ""
 		if b.kind != blockFlow && img != nil {
 			key = "text " + blockText(b)
-			r.lit, r.nth = r.litWords(key), 0
+			r.now, r.nth = b, 0
 		}
 		if key != "" && key == r.sel {
 			r.fillRoundRect(img, x-activeInset, y-2, x+w+activeInset, y+b.tall+2, 5, r.gray(0.08))
@@ -310,12 +310,15 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 		b.tall = y - top - b.top
 		if r.rec = nil; img == nil {
 			for i := range b.words {
-				b.words[i].x0 -= x
-				b.words[i].x1 -= x
-				b.words[i].y -= top + b.top
+				w := &b.words[i]
+				for k := range w.edges {
+					w.edges[k] -= x
+				}
+				w.y -= top + b.top
 			}
 		} else if key != "" {
-			r.partBadges(img, b, key, x, top+b.top)
+			r.textTags(img, b, x, top+b.top)
+			r.now = nil
 		}
 		if n := r.notes[key]; n > 0 {
 			r.badge(img, n, x-indent/2, y-b.tall+bodyLine/2)

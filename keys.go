@@ -61,6 +61,8 @@ type termEvent struct {
 	scroll scrollKind
 	click  bool // the left button was clicked on cell (col, row), from 1
 	mouse  mouseKind
+	x, y   float64 // where the mouse was, in the pane's pixels
+	first  bool    // the first report in pixels
 	col    int
 	row    int
 }

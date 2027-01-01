@@ -349,6 +349,7 @@ type stop struct {
 	// A block of the plan's text.
 	block *block
 	quote string // only these words of it, when that's what is selected
+	spans bool   // and they go on into the next blocks
 }
 
 // stops are what can be selected, from top to bottom and left to right.

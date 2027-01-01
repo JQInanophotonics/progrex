@@ -72,9 +72,9 @@ In the pane
   enter        on a step, shows its todo (again, esc or q closes it);
                on a file, opens its diff; else folds
   /  n N       search, next, previous              q      close
-  A click on a title folds it, on the plan's text comments on the word there (drag for more,
-  or click beside it for all of it), on a step shows its todo with room for a comment, and on a file opens
-  its diff.
+  A click on a title folds it, drag over the plan's text to comment on it (or
+  double-click for a word, triple-click for a paragraph), on a step shows its todo
+  with room for a comment, and on a file opens its diff.
 
 Markdown checklist for set:
   # Group title
