@@ -36,21 +36,6 @@ goal, a bar with the result of each round, and what changed in each one. In the
 bar, gray is the first round, green is better, red is worse, blue is running now,
 and the empty blocks are the rounds left.
 
-### Review the plan before the work starts
-
-Until the first step starts, the pane asks for your approval. Select
-text in the plan as in a text editor, and type a note about it: drag over it,
-double-click a word, or triple-click a paragraph. Click a step of the graph to see its
-title and its todo, and write your comment under them. You can select text there
-too, to comment on only that. Then click
-**Approve** or **Request changes**: all your notes go to the agent in one
-message, as if you had typed it. If the agent is asking you something, the
-message waits until you have answered. Send before you start typing in the
-agent's own prompt, because the message goes in after what is already there.
-
-When the agent changes the plan, the pane asks again. Once the work is under way,
-click a step to comment on it, and then click **Send notes**.
-
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
 
@@ -65,6 +50,42 @@ them. When you switch themes, the pane follows.
 - **Red** is worse, or an arrow that sent the agent back to try again. It turns
   gray once that question is passed.
 - **Gray**, between the theme's text and its background, is everything still to come.
+
+## Review the plan before the work starts
+
+Ask the agent to show you its plan before it starts. Until the first step starts,
+the pane waits for your approval, and you can comment on anything in it:
+
+<p align="center">
+  <img src="docs/progrex-review.png" width="480" alt="A plan waiting for approval. Two words of its text are highlighted and numbered 1. A click on the step Profile the page opened a card with its title and its todo, where two words are selected and a comment is being written. At the bottom are the buttons Request changes and Approve.">
+</p>
+
+- **The plan's text:** select it as in a text editor, then type your comment and
+  press `enter`. Drag over it, double-click a word, or triple-click a paragraph.
+- **A step of the graph:** click it to see its title and its todo. Select some of
+  that text to comment on it, or only type to comment on the whole step.
+- **Your notes** are numbered and listed under the graph. Click one to change it,
+  and empty it to remove it.
+
+Then click **Approve** or **Request changes**. All your notes go to the agent in one
+message, as if you had typed it, each with exactly where it is:
+
+```text
+1. plan.md:5, list item
+   Text: Measure ⟦three times⟧, and take the middle one
+   Comment: twice is enough
+
+2. todo {#2} of step A "Profile the page" of the flowchart (plan.md:15)
+   Text: List the ⟦slowest requests⟧
+   Comment: only the top five
+```
+
+When the agent changes the plan, the pane asks for your approval again. Once the
+work is under way you can still comment, and send with **Send notes**.
+
+If the agent is asking you a question, the message waits until you have answered.
+Send before you start typing in the agent's own prompt: the message goes in after
+what is already there. `progrex review` prints the last message again.
 
 ## Install
 
