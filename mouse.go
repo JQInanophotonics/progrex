@@ -23,7 +23,13 @@ func (p *pixelMouse) place(ev termEvent, ws winSize, w *bufio.Writer) termEvent 
 	cw, ch := float64(ws.xpix/ws.cols), float64(ws.ypix/ws.rows)
 	rx, ry := float64(ev.col), float64(ev.row)
 	px := p.state == 2
-	if p.state == 1 {
+	if p.state == 1 && ev.mouse == mouseDown {
+		// The last press was let go before they came. Past the last cell, it can
+		// only be pixels.
+		if p.col, p.row = ev.col, ev.row; (ev.col > ws.cols || ev.row > ws.rows) && ev.col <= ws.xpix && ev.row <= ws.ypix {
+			p.state, px = 2, true
+		}
+	} else if p.state == 1 {
 		cellFar := math.Max(math.Abs(rx-float64(p.col)), 2*math.Abs(ry-float64(p.row)))
 		pixFar := math.Max(math.Abs(rx/cw+0.5-float64(p.col)), 2*math.Abs(ry/ch+0.5-float64(p.row)))
 		switch {
@@ -52,11 +58,6 @@ func (p *pixelMouse) place(ev termEvent, ws winSize, w *bufio.Writer) termEvent 
 			w.Flush()
 		}
 	} else if ev.mouse != mouseDrag { // it was let go
-		if p.state == 1 { // let go before they came: try again at the next press
-			p.state = 0
-			fmt.Fprint(w, pixelOff)
-			w.Flush()
-		}
 		if ev.click = ev.row == p.downRow; ev.click {
 			ev.mouse = mouseNone
 		} else {

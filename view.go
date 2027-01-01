@@ -1506,7 +1506,7 @@ func runView(name string, opt viewOptions) error {
 			} else if now, _, ok := cardText(x, y); ok {
 				d = now // the card can have moved
 			}
-			if ev.first && !drag.moved && drag.unit == 1 { // more exactly where it started
+			if near := float64(lastSize.xpix/lastSize.cols) / scale; ev.first && !drag.moved && drag.unit == 1 && math.Hypot(x-drag.x, y-drag.y) < near*0.6 { // more exactly where it started
 				drag.a, drag.b = unitAt(&d, 1, x, y)
 				drag.x, drag.y = x, y
 				return true

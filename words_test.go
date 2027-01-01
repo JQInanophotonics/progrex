@@ -84,7 +84,7 @@ func TestPixelMouse(t *testing.T) {
 		wantClick bool
 	}{
 		{"pixels", termEvent{mouse: mouseUp, col: 310, row: 80}, 2, 20, 3, true},
-		{"still cells", termEvent{click: true, col: 20, row: 3}, 0, 20, 3, true},
+		{"still cells", termEvent{click: true, col: 20, row: 3}, 1, 20, 3, true},
 		{"some other unit", termEvent{mouse: mouseUp, col: 620, row: 160}, 3, 20, 3, true},
 	} {
 		var p pixelMouse
@@ -92,6 +92,17 @@ func TestPixelMouse(t *testing.T) {
 		if ev := p.place(c.next, ws, w); p.state != c.state || ev.col != c.col || ev.row != c.row || ev.click != c.wantClick {
 			t.Errorf("%s: state %d, %+v", c.name, p.state, ev)
 		}
+	}
+}
+
+func TestPixelMouseAfterAQuickClick(t *testing.T) {
+	ws := winSize{rows: 50, cols: 60, xpix: 960, ypix: 1700}
+	w := bufio.NewWriter(io.Discard)
+	var p pixelMouse
+	p.place(termEvent{mouse: mouseDown, col: 20, row: 3}, ws, w)
+	p.place(termEvent{click: true, col: 20, row: 3}, ws, w)
+	if ev := p.place(termEvent{mouse: mouseDown, col: 500, row: 900}, ws, w); p.state != 2 || ev.x != 500 || ev.col != 32 || ev.row != 27 {
+		t.Errorf("state %d, %+v", p.state, ev)
 	}
 }
 
