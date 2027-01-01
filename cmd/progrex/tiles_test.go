@@ -137,3 +137,27 @@ func TestTilesShowTheList(t *testing.T) {
 		}
 	}
 }
+
+// A part of the list is the same pixels as in the whole of it, also when it
+// goes past the end.
+func TestPartOfTheList(t *testing.T) {
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := parseMarkdown(sample)
+	draw := func(part bool, top, height int) []byte {
+		r := &renderer{fonts: fonts, scale: 1, pal: lightPalette, part: part}
+		return r.Render(l, 300, height, float64(top)).Pix
+	}
+	const width, height = 300, 900
+	whole := draw(false, 0, height)
+	_, contentH := layout(l)
+	for top := 0; top < int(contentH); top += 24 {
+		for i, v := range draw(true, top, height-top) {
+			if d := int(v) - int(whole[top*width*4+i]); d < -2 || d > 2 { // rounding
+				t.Fatalf("the part from %d isn't what's there", top)
+			}
+		}
+	}
+}

@@ -663,7 +663,9 @@ func runView(name string, opt viewOptions) error {
 				look: fmt.Sprint(geoGen, pal, clear, scale), offset: offsetPx, width: widthPx, cellH: cellH,
 				cols: ws.cols, rows: rows, blank: clear, all: force, nextID: &imgID,
 				render: func(top, height int) *image.RGBA {
-					return newRenderer().Render(list, widthPx, height, float64(top)/scale)
+					r := newRenderer()
+					r.part = true
+					return r.Render(list, widthPx, height, float64(top)/scale)
 				},
 				fadeEdge: func(img *image.RGBA, top bool, strength float64) {
 					fadeRows(img, 0, img.Bounds().Dy(), top, strength, clear, pal.bg)

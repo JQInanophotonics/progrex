@@ -111,6 +111,7 @@ type renderer struct {
 	sel  string // the selected stop's key
 	peek bool   // if it's a step, its todo is open
 	dots bool   // draw the working dots too, standing still
+	part bool   // it draws a part of the list: from just there, also past the end
 	// The user's notes on the plan, by what they're about, and the one being
 	// written. waits is whether the plan is waiting for their decision.
 	notes map[string]int
@@ -349,7 +350,9 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
 		return img
 	}
 	viewH := float64(heightPx) / s
-	offset = math.Max(0, math.Min(offset, contentH-viewH))
+	if !r.part {
+		offset = math.Max(0, math.Min(offset, contentH-viewH))
+	}
 
 	left := marginLeft
 	right := float64(widthPx)/s - marginRight

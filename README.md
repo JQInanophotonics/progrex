@@ -206,7 +206,7 @@ Lists are stored in `~/.local/state/progrex`. Nothing is sent anywhere.
 ## License
 
 [MIT](LICENSE). The bundled fonts, Inter and JetBrains Mono, are
-under the SIL Open Font License: see [Inter](fonts/Inter-OFL.txt) and
-[JetBrains Mono](fonts/JetBrainsMono-OFL.txt).
+under the SIL Open Font License: see [Inter](cmd/progrex/fonts/Inter-OFL.txt) and
+[JetBrains Mono](cmd/progrex/fonts/JetBrainsMono-OFL.txt).
 
 Progrex is not affiliated with Rex or Superlogical.

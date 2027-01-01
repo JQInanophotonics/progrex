@@ -1,19 +1,18 @@
 package main
 
 import (
-	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/JQInanophotonics/progrex/skills"
 )
 
 // The agent skill ships inside the binary so the program alone is enough to set it
 // up.
-//
-//go:embed skills/progrex/SKILL.md
-var skillMD []byte
+var skillMD = skills.Progrex
 
 func defaultSkillsDir() string {
 	home, _ := os.UserHomeDir()
