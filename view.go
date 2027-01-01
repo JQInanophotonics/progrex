@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 	"os"
 	"os/signal"
@@ -21,7 +20,6 @@ import (
 )
 
 type viewOptions struct {
-	theme string  // terminal (follow the terminal's colors), light, or dark
 	scale float64 // device pixels per point; 0 picks from the cell size
 	name  bool    // keep the pane named after the plan
 }
@@ -140,89 +138,12 @@ func readTerminal(events chan<- termEvent) {
 	}
 }
 
-// termColors are the theme colors the terminal reported.
-type termColors struct {
-	fg, bg, blue          color.RGBA
-	hasFg, hasBg, hasBlue bool
-	red, green            color.RGBA // A is 0 until the terminal says
-}
-
-// queryColors asks for the text, background, and palette colors,
-// blue last: the first frame waits for it. Rex answers BEL-terminated queries.
+// queryColors asks for the theme's colors. Rex answers BEL-terminated queries.
 func queryColors(w *bufio.Writer) {
-	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07\x1b]4;4;?\x07")
-}
-
-// apply records an OSC color reply and reports whether it was one.
-func (tc *termColors) apply(reply string) bool {
-	i := strings.Index(reply, ";rgb:")
-	if i < 0 {
-		return false
+	var t theme
+	for _, s := range t.slots() {
+		fmt.Fprintf(w, "\x1b]%s;?\x07", s.osc)
 	}
-	c, ok := parseRGB(reply[i+5:])
-	if !ok {
-		return false
-	}
-	switch reply[:i] {
-	case "10":
-		tc.fg, tc.hasFg = c, true
-	case "11":
-		tc.bg, tc.hasBg = c, true
-	case "4;4":
-		tc.blue, tc.hasBlue = c, true
-	case "4;1":
-		tc.red = c
-	case "4;2":
-		tc.green = c
-	default:
-		return false
-	}
-	return true
-}
-
-// parseRGB reads an X11 color spec like "ffff/8080/0000" (1 to 4 hex digits each).
-func parseRGB(spec string) (color.RGBA, bool) {
-	parts := strings.Split(spec, "/")
-	if len(parts) != 3 {
-		return color.RGBA{}, false
-	}
-	var out [3]uint8
-	for i, p := range parts {
-		v, err := strconv.ParseUint(p, 16, 32)
-		if err != nil || len(p) == 0 || len(p) > 4 {
-			return color.RGBA{}, false
-		}
-		max := float64(uint64(1)<<(4*len(p)) - 1)
-		out[i] = uint8(float64(v)/max*255 + 0.5)
-	}
-	return color.RGBA{out[0], out[1], out[2], 255}, true
-}
-
-// palette picks the colors for a theme flag and what the terminal reported.
-func (tc termColors) palette(theme string) palette {
-	switch theme {
-	case "light":
-		return lightPalette
-	case "dark":
-		return darkPalette
-	}
-	if !tc.hasBg {
-		return lightPalette
-	}
-	base := lightPalette
-	if luminance(tc.bg) < 0.18 {
-		base = darkPalette
-	}
-	fg, accent := base.text, base.accent
-	if tc.hasFg {
-		fg = tc.fg
-	}
-	if tc.hasBlue {
-		accent = tc.blue
-	}
-	p := themedPalette(fg, tc.bg, accent)
-	p.red, p.green = tc.red, tc.green
-	return p
 }
 
 // Scroll easing: each frame closes the same share of the remaining distance
@@ -292,38 +213,34 @@ func runView(name string, opt viewOptions) error {
 		w.Flush()
 	}()
 
-	// Wait for the theme so the first frame has the right colors. Rex answers
-	// from the app, which may not have attached a new pane yet, so keep asking
-	// until it does. A terminal that never answers gets the light design.
-	var colors termColors
+	// Every color is the theme's, so wait for it. Rex answers from the app,
+	// which may not have attached a new pane yet: keep asking until it does.
+	var colors theme
 	queryColors(w)
 	w.Flush()
-	if opt.theme == "terminal" || opt.theme == "auto" {
-		deadline := time.After(3 * time.Second)
-		retry := time.NewTicker(250 * time.Millisecond)
-	wait:
-		for !(colors.hasFg && colors.hasBg && colors.hasBlue) {
-			select {
-			case ev, open := <-events:
-				if !open {
-					retry.Stop()
-					return nil
-				}
-				colors.apply(ev.osc)
-			case <-retry.C:
-				queryColors(w)
-				w.Flush()
-			case <-deadline:
-				break wait
+	late := time.After(3 * time.Second)
+	retry := time.NewTicker(colorPoll)
+	for !colors.known() {
+		select {
+		case ev, open := <-events:
+			if !open || ev.key.code == 'q' {
+				retry.Stop()
+				return nil
 			}
+			colors.apply(ev.osc)
+		case <-retry.C:
+			queryColors(w)
+			w.Flush()
+		case <-late:
+			fmt.Fprint(w, "Waiting for the terminal to tell its theme's colors. (q: close)")
+			w.Flush()
 		}
-		retry.Stop()
 	}
-	pal := colors.palette(opt.theme)
-	// Following the terminal's theme, the list has no background of its own,
-	// so the pane's shows through (Rex may draw it differently from the
-	// color it reports). The fixed light and dark themes paint theirs.
-	clear := opt.theme == "terminal" || opt.theme == "auto"
+	retry.Stop()
+	fmt.Fprint(w, "\x1b[H\x1b[2J")
+	pal := colors.palette()
+	_ = writeState(themePath(), []byte(colors.String()+"\n"))
+	const clear = true // the pane's own background shows through
 
 	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
@@ -1467,13 +1384,12 @@ func runView(name string, opt viewOptions) error {
 	defer stopAnim()
 	// Re-ask for colors often: switching Rex's theme sends no report (2031
 	// is for the system's light and dark), so asking is how a new theme
-	// shows up. It's three short queries.
+	// shows up. It's a few short queries.
 	recolor := time.NewTicker(colorPoll)
 	defer recolor.Stop()
 	dotsTick := time.NewTicker(dotCycle / dotFrames)
 	defer dotsTick.Stop()
-	// A theme change answers in three replies (foreground, background,
-	// blue); wait a moment after the first so they redraw once, together.
+	// A theme change answers in a reply for each color; wait a moment after the first so they redraw once, together.
 	var repaint <-chan time.Time
 	for {
 		select {
@@ -1489,8 +1405,9 @@ func runView(name string, opt viewOptions) error {
 			w.Flush()
 		case <-repaint:
 			repaint = nil
-			if p := colors.palette(opt.theme); p != pal {
+			if p := colors.palette(); p != pal {
 				pal = p
+				_ = writeState(themePath(), []byte(colors.String()+"\n"))
 				draw(true)
 			}
 		case f := <-filesC:
@@ -1509,7 +1426,7 @@ func runView(name string, opt viewOptions) error {
 				queryColors(w)
 				w.Flush()
 			case ev.osc != "":
-				if colors.apply(ev.osc) && repaint == nil && colors.palette(opt.theme) != pal {
+				if colors.apply(ev.osc) && repaint == nil && colors.palette() != pal {
 					repaint = time.After(colorSettle)
 				}
 			case ev.click:

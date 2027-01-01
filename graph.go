@@ -200,16 +200,15 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 	keys := groupKeys(l)
 	todo := Group{Title: "Todo"}
 	var parts, steps, loops []Group
-	if !l.hasLoop() {
-		n := 0
-		for _, b := range blocks {
-			b.flow.cards = map[string][]Item{}
-			for _, g := range b.flow.counted(l) {
-				n++
-				b.flow.cards[g.key] = g.roundRows(-700000 - 1000*n)
-			}
+	n := 0
+	for _, b := range blocks {
+		b.flow.cards = map[string][]Item{}
+		for _, g := range b.flow.counted(l) {
+			n++
+			b.flow.cards[g.key] = g.roundRows(-700000 - 1000*n)
 		}
 	}
+	own := l.ownLoops(blocks)
 	every := Group{} // all of the section's items
 	for gi := range l.Groups {
 		g := l.Groups[gi]
@@ -226,12 +225,11 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 				rounds.Title, rounds.sub = "Loop", g.Title
 			}
 			rounds.key = "rounds\x00" + key
-			boxed := false
-			for _, b := range blocks { // the plan's loop is this one, if it has one
-				b.flow.findBacks()
-				if in := b.flow.findLoops(); len(in) == 1 {
-					b.flow.cards = map[string][]Item{b.flow.nodes[in[0].head].id: g.roundRows(-700000)}
-					boxed = true
+			if at := own[gi]; at.f != nil { // its rounds open in the graph
+				at.f.cards[at.id] = g.roundRows(-800000 - 1000*gi)
+				delete(at.f.rounds, at.id)
+				if at.f.running(at.id) || len(g.Loop.Passes) > 0 {
+					at.f.rounds[at.id] = of
 				}
 			}
 			if chart {
@@ -241,7 +239,7 @@ func withExtras(l *List, files []changedFile, folds map[string]bool) *List {
 				add(rounds, rounds.key, "round "+of+g.Loop.bestSoFar(), of)
 				continue
 			}
-			if !boxed { // its rounds open in the graph
+			if own[gi].f == nil {
 				loops = append(loops, rounds)
 			}
 			if step == nil {
@@ -427,25 +425,11 @@ func nextStop(all []stop, i, d int) int {
 	return best
 }
 
-func (p palette) good() color.RGBA {
-	if p.green.A > 0 {
-		return p.green
-	}
-	if luminance(p.bg) < 0.18 {
-		return rgb(166, 209, 137)
-	}
-	return rgb(64, 160, 43)
-}
+func (p palette) good() color.RGBA { return p.green }
+func (p palette) bad() color.RGBA  { return p.red }
 
-func (p palette) bad() color.RGBA {
-	if p.red.A > 0 {
-		return p.red
-	}
-	if luminance(p.bg) < 0.18 {
-		return rgb(231, 130, 132)
-	}
-	return rgb(210, 15, 57)
-}
+// ask is the color of a question still to answer.
+func (p palette) ask() color.RGBA { return p.yellow }
 
 func (p palette) verdict(v string) color.RGBA {
 	switch v {

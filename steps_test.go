@@ -206,11 +206,11 @@ func TestShowKnowsRexByItsBlock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("REX_SERVER", "")
 	t.Setenv("REX_BLOCK", "block:1")
-	if err := showPane("l", showOptions{split: "right", ratio: 30, theme: "dark", label: "x"}); err != nil {
+	if err := showPane("l", showOptions{split: "right", ratio: 30, label: "x"}); err != nil {
 		t.Error(err)
 	}
 	t.Setenv("REX_BLOCK", "")
-	if err := showPane("m", showOptions{split: "right", ratio: 30, theme: "dark", label: "x"}); err == nil {
+	if err := showPane("m", showOptions{split: "right", ratio: 30, label: "x"}); err == nil {
 		t.Error("it opened a pane outside Rex")
 	}
 }

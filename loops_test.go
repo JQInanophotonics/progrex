@@ -1,10 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/draw"
 	"math"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -151,6 +156,112 @@ func TestArrowBackIsRed(t *testing.T) {
 		}
 		if red > 50 != step.red {
 			t.Errorf("at %s with %v: %d red pixels", step.id, l.Trail, red)
+		}
+	}
+}
+
+// An essay with three loops, one inside the other, and a way out beside them.
+const wayOut = `flowchart TD
+A[Pick a topic] --> B[Collect sources]
+B --> C[Read the ones that disagree]
+C --> Q{Do they answer it?}
+Q -->|no: look further, 3 rounds at most| C
+Q -->|yes| W[Choose the best angle]
+W --> T[Write a draft with the same angle]
+T --> K{Does the draft hold up when read aloud?}
+K -->|no: next angle, 5 at most| W
+K -->|none of the 5| X([STOP: ask for help])
+K -->|yes| S[Shorten it]
+S --> M{All points still there?}
+M -->|no: write it again| T
+M -->|yes| R{Short enough?}
+R -->|no: cut more| S
+R -->|yes| G[Send it]`
+
+// A step where the work stops is inside the loops it's beside, so that they're
+// plain boxes, and the loops the agent marked open in the graph.
+func TestStopBesideALoop(t *testing.T) {
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
+	f := parseFlow(wayOut)
+	f.layout(r)
+	if len(f.loops) != 4 {
+		t.Fatalf("%d loops framed", len(f.loops))
+	}
+	x := slices.IndexFunc(f.nodes, func(n *flowNode) bool { return n.id == "X" })
+	for _, l := range f.loops {
+		head := f.nodes[l.head].id
+		if len(l.frame) != 4 {
+			t.Errorf("the loop at %s isn't a box: %v", head, l.frame)
+		}
+		if want := head == "W" || head == "T"; l.holds(x) != want {
+			t.Errorf("STOP inside the loop at %s: %v", head, !want)
+		}
+	}
+
+	plan := filepath.Join(t.TempDir(), "p.md")
+	if err := os.WriteFile(plan, []byte("# Essay\n\n```mermaid\n"+wayOut+"\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := parseMarkdown("# Sources {step B} {loop 1/3 | Open questions | | lower | 0}\n- [ ] a\n# Angle {step W} {loop 1/5}\n- [ ] b\n# Draft {step T} {loop 2/3}\n- [ ] c\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Plan, l.Steps = plan, map[string]Status{"T": StatusActive}
+	v := withExtras(l, nil, nil)
+	if slices.Contains(titles(v), "Loop") {
+		t.Errorf("sections repeat the loops: %q", titles(v))
+	}
+	got := v.Groups[1].Items[0].blocks[0].flow
+	if len(got.cards["C"]) != 4 || len(got.cards["W"]) == 0 || len(got.cards["T"]) == 0 || got.rounds["C"] != "" || got.rounds["W"] != "1 of 5" || got.rounds["T"] != "2 of 3" {
+		t.Errorf("rounds %q, cards %d %d %d", got.rounds, len(got.cards["C"]), len(got.cards["W"]), len(got.cards["T"]))
+	}
+}
+
+// In any chart, a frame goes around the ones inside it, and around no step
+// that isn't its own.
+func TestFramesDontCross(t *testing.T) {
+	fonts, err := loadFonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for range 1500 {
+		n := 4 + rnd.IntN(8)
+		src := "flowchart TD\n"
+		for i := 1; i < n; i++ {
+			src += fmt.Sprintf("N%d[step %s] --> N%d\n", rnd.IntN(i), strings.Repeat("word ", rnd.IntN(4)), i)
+		}
+		for range 1 + rnd.IntN(4) {
+			src += fmt.Sprintf("N%d -->|no: again| N%d\n", rnd.IntN(n), rnd.IntN(n))
+		}
+		f := parseFlow(src)
+		f.layout(r)
+		for _, l := range f.loops {
+			for _, o := range l.inner {
+				for k := f.nodes[o.head].rank; k <= o.last; k++ {
+					if l.edge[k] > o.edge[k] {
+						t.Fatalf("frames cross at rank %d: %v > %v\n%s", k, l.edge[k], o.edge[k], src)
+					}
+				}
+			}
+			for i, s := range f.nodes {
+				if s.dummy || s.rank < f.nodes[l.head].rank || s.rank > l.last {
+					continue
+				}
+				// Where the frame is in this rank, before everything moved over.
+				shift := l.frame[0][0] - l.edge[f.nodes[l.head].rank]
+				left, right := l.edge[s.rank]+shift, l.frame[1][0]
+				if in := s.x-s.w/2 >= left && s.x+s.w/2 <= right; l.holds(i) && !in {
+					t.Fatalf("%s sticks out of its loop\n%s", s.id, src)
+				} else if out := s.x+s.w/2 <= left || s.x-s.w/2 >= right; !l.holds(i) && !out {
+					t.Fatalf("%s is on a loop's frame\n%s", s.id, src)
+				}
+			}
 		}
 	}
 }

@@ -61,7 +61,14 @@ func TestMermaidSyntax(t *testing.T) {
 func TestOddPlansDraw(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("PROGREX_LIST", "odd")
-	plan, out := filepath.Join(t.TempDir(), "p.md"), filepath.Join(t.TempDir(), "o.png")
+	out := filepath.Join(t.TempDir(), "o.png")
+	if err := run([]string{"render", "-o", out}); err == nil || !strings.Contains(err.Error(), "--colors") {
+		t.Errorf("it drew in no theme: %v", err)
+	}
+	if err := writeState(themePath(), []byte("#4c4f69 #eff1f5 #d20f39 #40a02b #df8e1d #1e66f5\n")); err != nil {
+		t.Fatal(err)
+	}
+	plan := filepath.Join(t.TempDir(), "p.md")
 	for _, src := range []string{"", "|", "| | |\n|---|---|", "```mermaid", "```mermaid\nflowchart TD\nA([) --> B\n```", "```mermaid\nA([\n```",
 		"```mermaid\nflowchart TD\n```", "```mermaid\nsequenceDiagram\nA->>B: hi\n```", "```mermaid\nflowchart TD\nA-->A\n```", "```mermaid\nflowchart TD\nA(( --> B{{\nC[ --> D\n```"} {
 		os.WriteFile(plan, []byte(src), 0o600)

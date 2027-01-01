@@ -228,13 +228,12 @@ when you start unrelated work (then `clear` and `set` the new list instead).
   (or `PROGREX_LIST=NAME`) to every command, including `show`.
 - `progrex show` takes 30% of your pane (a 70/30 split). `--below` splits
   downward; `--ratio PCT` sets another share.
-- Colors follow the Rex theme (its background, text, blue, green, and red) and
-  update when the user switches themes. Blue is what's running and the
-  arrows it could take next, green is done, better, or the path taken, and red is
-  worse or the arrow that sent you back. `--theme light` or `--theme dark` pins
-  the original design's colors instead.
+- Every color comes from the Rex theme, and changes when the user switches
+  themes. Blue is the loops, what's running and the arrows it could take next,
+  green is done, better, or the path taken, yellow is a question still to answer,
+  and red is worse or the arrow that sent you back.
 - `progrex render -o /path/list.png` writes a PNG of the list, which you can
-  read to check what the user sees.
+  read to check what the user sees. It uses the theme the pane was last drawn in.
 - `progrex set --json` accepts `{"groups":[{"title":"...","items":[{"text":"...","status":"pending|active|done"}]}]}`.
 - Outside Rex (`$REX_BLOCK` unset), `show` fails with a message. The list
   commands still work; skip the pane.

@@ -35,8 +35,8 @@ func viewerOpen(name string) (string, bool) {
 // list go on its command line.
 var viewerSettings = []string{"PROGREX_FONT", "PROGREX_FONT_BOLD", "PROGREX_SCALE", "XDG_STATE_HOME"}
 
-func viewerCommand(self, name, theme string) []string {
-	view := []string{self, "view", "--list", name, "--theme", theme, "--name-pane"}
+func viewerCommand(self, name string) []string {
+	view := []string{self, "view", "--list", name, "--name-pane"}
 	var settings []string
 	for _, key := range viewerSettings {
 		if value := os.Getenv(key); value != "" {
@@ -74,7 +74,6 @@ func namePane(id, name string) {
 type showOptions struct {
 	split string
 	ratio int
-	theme string
 	label string // the pane's name
 }
 
@@ -97,7 +96,7 @@ func showPane(name string, opt showOptions) error {
 		args = append(args, "-b", b)
 	}
 	args = append(args, "--")
-	args = append(args, viewerCommand(self, name, opt.theme)...)
+	args = append(args, viewerCommand(self, name)...)
 	cmd := exec.Command("rex", args...)
 	cmd.Stderr = os.Stderr
 	outBytes, err := cmd.Output()

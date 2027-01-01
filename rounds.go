@@ -197,6 +197,9 @@ func (g *Group) roundRows(id int) []Item {
 		s := strings.Join(how, ", ")
 		row(Item{ID: id - 2, Text: strings.ToUpper(s[:1]) + s[1:], kind: kindNote, pad: rowPad - 2})
 	}
+	if len(out) > 0 {
+		out[len(out)-1].pad = rowPad + 3 // the bar is taller than a line
+	}
 	bar := len(out)
 	row(Item{ID: id - 4, kind: kindBar, pad: 8})
 	n, running := len(lp.Passes), false

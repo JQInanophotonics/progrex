@@ -152,6 +152,78 @@ func (lp *Loop) withNumbers(num *Loop, running bool) {
 	}
 }
 
+// loopAt is a loop of a flowchart, by the step it goes back to.
+type loopAt struct {
+	f  *flow
+	id string
+}
+
+// ownLoops says which of the flowchart's loops each group the agent marked as
+// one is: the one back to its step, or around it, or that starts right after
+// it. With only one of each there's nothing to tell apart.
+func (l *List) ownLoops(blocks []block) map[int]loopAt {
+	out, taken := map[int]loopAt{}, map[loopAt]bool{}
+	var all []loopAt
+	inside := map[loopAt]*flowLoop{}
+	for _, b := range blocks {
+		b.flow.findBacks()
+		loops := b.flow.findLoops()
+		slices.SortStableFunc(loops, func(a, b *flowLoop) int { return len(a.in) - len(b.in) })
+		for _, lp := range loops {
+			at := loopAt{b.flow, b.flow.nodes[lp.head].id}
+			all, inside[at] = append(all, at), lp
+		}
+	}
+	var marked []int
+	for gi := range l.Groups {
+		if l.Groups[gi].Loop != nil {
+			marked = append(marked, gi)
+		}
+	}
+	ways := []func(at loopAt, n *flowNode) bool{
+		func(at loopAt, n *flowNode) bool { return n != nil && at.f.nodes[inside[at].head] == n },
+		func(at loopAt, n *flowNode) bool {
+			return n != nil && slices.ContainsFunc(at.f.edges, func(e *flowEdge) bool {
+				return !e.back && e.to == inside[at].head && at.f.nodes[e.from] == n && !inside[at].in[e.from]
+			})
+		},
+		func(at loopAt, n *flowNode) bool {
+			i := slices.Index(at.f.nodes, n)
+			return i >= 0 && inside[at].in[i]
+		},
+		func(loopAt, *flowNode) bool { return len(all) == 1 && len(marked) == 1 },
+	}
+	for _, is := range ways {
+		for _, gi := range marked {
+			if out[gi].f != nil {
+				continue
+			}
+			n := l.Groups[gi].stepOf(blocks)
+			for _, at := range all {
+				if !taken[at] && is(at, n) {
+					out[gi], taken[at] = at, true
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// running says whether the work is in the loop back to step id.
+func (f *flow) running(id string) bool {
+	for _, lp := range f.findLoops() {
+		if f.nodes[lp.head].id == id {
+			for i := range lp.in {
+				if f.nodes[i].state == StatusActive {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // --- the bar ----------------------------------------------------------------
 
 // block1 is a round in the bar: its result, and a word for how it went,

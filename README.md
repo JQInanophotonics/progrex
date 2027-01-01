@@ -39,14 +39,17 @@ and the empty blocks are the rounds left.
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
 
-The colors are your theme's own, used the same way in a light theme and a dark one:
+Every color is your theme's own. Progrex has none built in: it asks Rex for the
+theme's text, background, red, green, yellow and blue, and uses those and mixes of
+them. When you switch themes, the pane follows.
 
-- **Blue** is where the agent is: the running step, the loop it's in, and the
-  arrows it could take next.
+- **Blue** is the loops, the running step, and the arrows it could take next. The
+  loop it's in has the strongest border.
 - **Green** is done or better. The path taken so far is green.
+- **Yellow** is a question still to answer.
 - **Red** is worse, or an arrow that sent the agent back to try again. It turns
   gray once that question is passed.
-- **Gray** is everything else.
+- **Gray**, between the theme's text and its background, is everything still to come.
 
 ## Install
 
@@ -145,7 +148,6 @@ progrex step B --result 910 --note "Baseline"   # back around: how the round wen
 | Setting | |
 | --- | --- |
 | `--list NAME`, `$PROGREX_LIST` | Which list to use. Each agent pane has its own; give several agents one name to share a list. |
-| `--theme light`, `--theme dark` | Fixed colors instead of your Rex theme. |
 | `--ratio PCT`, `--below` | The pane's share of the split (30%), and where it goes. |
 | `$PROGREX_FONT`, `$PROGREX_FONT_BOLD` | Other font files. By default: SF Pro if you installed it, otherwise the bundled Inter. |
 | `$PROGREX_SCALE` | Device pixels per point, if the text comes out the wrong size. |
@@ -154,6 +156,8 @@ Lists are stored in `~/.local/state/progrex`. Nothing is sent anywhere.
 
 ### Limits
 
+- The terminal has to tell its theme's colors when asked, as Rex does. Until it
+  does, the pane only says it's waiting for them.
 - Only Mermaid flowcharts are drawn, without subgraphs or styles.
 - Chinese, Japanese, Korean and emoji come out blank unless `$PROGREX_FONT` has
   them.

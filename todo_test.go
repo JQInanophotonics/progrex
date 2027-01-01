@@ -215,87 +215,6 @@ func TestRenderScrollsToActive(t *testing.T) {
 	}
 }
 
-func TestParseRGB(t *testing.T) {
-	cases := map[string]color.RGBA{
-		"ffff/8080/0000": {255, 128, 0, 255},
-		"1818/1b1b/1818": {24, 27, 24, 255},
-		"f/8/0":          {255, 136, 0, 255},
-	}
-	for in, want := range cases {
-		if got, ok := parseRGB(in); !ok || got != want {
-			t.Errorf("parseRGB(%q) = %v, %v; want %v", in, got, ok, want)
-		}
-	}
-	if _, ok := parseRGB("zz/00/00"); ok {
-		t.Error("bad hex accepted")
-	}
-}
-
-func TestTermColorsFollowTheme(t *testing.T) {
-	var tc termColors
-	if p := tc.palette("terminal"); p != lightPalette {
-		t.Error("no reply should fall back to the light design")
-	}
-	for _, r := range []string{"11;rgb:1818/1b1b/1818", "10;rgb:cece/d5d5/cece", "4;4;rgb:8181/a2a2/bebe"} {
-		if !tc.apply(r) {
-			t.Fatalf("apply(%q) = false", r)
-		}
-	}
-	if tc.apply("4;6;rgb:ffff/0000/0000") {
-		t.Error("palette entries the pane doesn't use should be ignored")
-	}
-	tc.apply("4;1;rgb:cccc/6666/6666")
-	tc.apply("4;2;rgb:b5b5/bdbd/6868")
-	if p := tc.palette("terminal"); p.bad() != rgb(204, 102, 102) || p.good() != rgb(181, 189, 104) {
-		t.Errorf("red %v and green %v aren't the theme's", p.bad(), p.good())
-	}
-	p := tc.palette("terminal")
-	if p.bg != (color.RGBA{24, 27, 24, 255}) || p.text != (color.RGBA{206, 213, 206, 255}) || p.accent != (color.RGBA{129, 162, 190, 255}) {
-		t.Errorf("palette = %+v", p)
-	}
-	if luminance(p.divider) <= luminance(p.bg) || luminance(p.divider) >= luminance(p.doneText) {
-		t.Error("divider should sit between the background and the dimmed text")
-	}
-	if tc.palette("light") != lightPalette || tc.palette("dark") != darkPalette {
-		t.Error("explicit themes should ignore the terminal")
-	}
-}
-
-// A new theme in Rex changes every color, and none stays from the last one.
-func TestNewThemeChangesEveryColor(t *testing.T) {
-	var tc termColors
-	look := func(replies ...string) []color.RGBA {
-		for _, r := range replies {
-			tc.apply(r)
-		}
-		p := tc.palette("terminal")
-		return []color.RGBA{p.bg, p.text, p.doneText, p.divider, p.box, p.accent, p.good(), p.bad()}
-	}
-	a := look("10;rgb:4c/4f/69", "11;rgb:ef/f1/f5", "4;1;rgb:d2/0f/39", "4;2;rgb:40/a0/2b", "4;3;rgb:df/8e/1d", "4;4;rgb:1e/66/f5")
-	b := look("10;rgb:20/23/28", "11;rgb:ff/ff/ff", "4;1;rgb:c6/24/2c", "4;2;rgb:14/66/1e", "4;3;rgb:99/5c/00", "4;4;rgb:0b/60/ed")
-	for i := range a {
-		if a[i] == b[i] {
-			t.Errorf("color %d stayed %v", i, a[i])
-		}
-	}
-}
-
-// The grays sit at the same place between the text and the background in every
-// theme: a light one and a dark one that swap the two get mirrored grays.
-func TestGraysAreTheSameInEveryTheme(t *testing.T) {
-	a, b := rgb(40, 40, 40), rgb(240, 240, 240)
-	light, dark := themedPalette(a, b, rgb(0, 0, 200)), themedPalette(b, a, rgb(0, 0, 200))
-	for name, pair := range map[string][2]color.RGBA{
-		"divider": {light.divider, dark.divider},
-		"box":     {light.box, dark.box},
-		"done":    {light.doneText, dark.doneText},
-	} {
-		if d := int(pair[0].R) + int(pair[1].R) - 280; d < -1 || d > 1 {
-			t.Errorf("%s = %v in a light theme, %v in a dark one", name, pair[0], pair[1])
-		}
-	}
-}
-
 func TestPickScale(t *testing.T) {
 	t.Setenv("PROGREX_SCALE", "")
 	cases := []struct {
@@ -1191,9 +1110,9 @@ func TestViewerCommandCarriesCallerSettings(t *testing.T) {
 	t.Setenv("PROGREX_FONT_BOLD", "")
 	t.Setenv("PROGREX_SCALE", "2")
 	t.Setenv("XDG_STATE_HOME", "/state")
-	got := viewerCommand("/bin/progrex", "l", "dark")
+	got := viewerCommand("/bin/progrex", "l")
 	want := []string{"/usr/bin/env", "PROGREX_FONT=/fonts/Mono Regular.otf", "PROGREX_SCALE=2", "XDG_STATE_HOME=/state",
-		"/bin/progrex", "view", "--list", "l", "--theme", "dark", "--name-pane"}
+		"/bin/progrex", "view", "--list", "l", "--name-pane"}
 	if !slices.Equal(got, want) {
 		t.Errorf("viewerCommand = %q\nwant %q", got, want)
 	}
@@ -1203,8 +1122,8 @@ func TestViewerCommandWithoutSettings(t *testing.T) {
 	for _, k := range viewerSettings {
 		t.Setenv(k, "")
 	}
-	got := viewerCommand("/bin/progrex", "l", "terminal")
-	want := []string{"/bin/progrex", "view", "--list", "l", "--theme", "terminal", "--name-pane"}
+	got := viewerCommand("/bin/progrex", "l")
+	want := []string{"/bin/progrex", "view", "--list", "l", "--name-pane"}
 	if !slices.Equal(got, want) {
 		t.Errorf("viewerCommand = %q\nwant %q", got, want)
 	}
@@ -1222,7 +1141,7 @@ func TestShowPaneStartsViewerWithCallerSettings(t *testing.T) {
 	t.Setenv("REX_BLOCK", "") // one rex call: no block move afterwards
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("PROGREX_SCALE", "2")
-	if err := showPane("l", showOptions{split: "right", ratio: 30, theme: "dark"}); err != nil {
+	if err := showPane("l", showOptions{split: "right", ratio: 30}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(argsFile)
@@ -1230,7 +1149,7 @@ func TestShowPaneStartsViewerWithCallerSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	self, _ := os.Executable()
-	want := strings.Join(viewerCommand(self, "l", "dark"), "\n")
+	want := strings.Join(viewerCommand(self, "l"), "\n")
 	if !strings.HasSuffix(strings.TrimSpace(string(got)), "\n--\n"+want) {
 		t.Errorf("rex split argv:\n%s\nwant it to end with:\n--\n%s", got, want)
 	}

@@ -56,54 +56,7 @@ const (
 
 type palette struct {
 	bg, title, text, doneText, divider, box, accent, activeBg, check color.RGBA
-	red, green                                                       color.RGBA // the theme's, if it said
-}
-
-var lightPalette = palette{
-	bg:       rgb(255, 255, 255),
-	title:    rgb(37, 39, 43),
-	text:     rgb(18, 20, 23),
-	doneText: rgb(150, 153, 158),
-	divider:  rgb(230, 232, 236),
-	box:      rgb(193, 195, 198),
-	accent:   rgb(49, 95, 189),
-	activeBg: rgb(232, 238, 249),
-	check:    rgb(255, 255, 255),
-}
-
-var darkPalette = palette{
-	bg:       rgb(30, 31, 34),
-	title:    rgb(236, 237, 239),
-	text:     rgb(226, 228, 231),
-	doneText: rgb(128, 131, 137),
-	divider:  rgb(58, 60, 64),
-	box:      rgb(96, 99, 105),
-	accent:   rgb(84, 136, 238),
-	activeBg: rgb(37, 49, 72),
-	check:    rgb(255, 255, 255),
-}
-
-func rgb(r, g, b uint8) color.RGBA { return color.RGBA{r, g, b, 255} }
-
-// themedPalette derives the design's colors from a terminal theme: text in
-// the foreground color, grays mixed from foreground toward background in the
-// same proportions in every theme, and the theme's blue as the accent.
-func themedPalette(fg, bg, accent color.RGBA) palette {
-	check := bg // on the accent: whichever is easier to read
-	if contrast(fg, accent) > contrast(bg, accent) {
-		check = fg
-	}
-	return palette{
-		bg:       bg,
-		title:    fg,
-		text:     fg,
-		doneText: mix(fg, bg, 0.48),
-		divider:  mix(fg, bg, 0.84),
-		box:      mix(fg, bg, 0.62),
-		accent:   accent,
-		activeBg: mix(accent, bg, 0.84),
-		check:    check,
-	}
+	red, green, yellow                                               color.RGBA
 }
 
 // ink is the accent for text and thin lines: toward the text's color as far
@@ -185,6 +138,13 @@ func (r *renderer) tint(a float64) color.RGBA { return r.solid(r.pal.accent, a) 
 
 // solid is tint in another color.
 func (r *renderer) solid(c color.RGBA, a float64) color.RGBA { return mix(c, r.pal.bg, 1-a) }
+
+// wash is solid for what's behind a shape, with more of a pale color than of
+// a strong one: a little of a pale one only looks gray.
+func (r *renderer) wash(c color.RGBA, a float64) color.RGBA {
+	vivid := float64(max(c.R, c.G, c.B) - min(c.R, c.G, c.B))
+	return r.solid(c, math.Min(1, a*math.Max(1, math.Min(2, 180/math.Max(1, vivid)))))
+}
 
 func reversed(pts [][2]float64) [][2]float64 {
 	out := make([][2]float64, len(pts))

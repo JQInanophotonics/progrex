@@ -776,16 +776,18 @@ func (r *renderer) pillWidth(label string) float64 {
 func (f *flow) makeRoom(r *renderer, ranks [][]int) {
 	for _, l := range f.loops {
 		left := f.labelLeft(r, l)
-		for i := range l.in {
-			left = math.Min(left, f.nodes[i].x-f.nodes[i].w/2-l.pad)
+		for i, n := range f.nodes {
+			if l.holds(i) {
+				left = math.Min(left, n.x-n.w/2-l.pad)
+			}
 		}
 		for _, rk := range ranks {
-			first := slices.IndexFunc(rk, func(i int) bool { return l.in[i] })
+			first := slices.IndexFunc(rk, l.holds)
 			if first < 1 {
 				continue
 			}
 			n := f.nodes[rk[first-1]]
-			if by := n.x + n.w/2 + loopIn + 0.5 - left; by > 0 && by < 120 {
+			if by := n.x + n.w/2 + loopPad - left; by > 0 && by < 120 {
 				for _, i := range rk[:first] {
 					f.nodes[i].x -= by
 				}
@@ -869,7 +871,7 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 	done, again := r.pal.good(), r.pal.bad()
 	pill := func(s string, cx, cy float64, at edgeState, back bool) {
 		w := r.widthAt(s, 12, weightRegular)
-		fill, text := r.gray(0.13), r.gray(0.8)
+		fill, text := r.gray(0.03), r.gray(0.8)
 		switch {
 		case back && at == edgeFollowed:
 			fill, text = r.solid(again, 0.18), again
@@ -894,11 +896,11 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 		col  color.RGBA
 		path *pathBuilder
 	}{
-		edgeAhead:    {0.85, r.gray(0.48), r.path(img)},
+		edgeAhead:    {0.85, r.gray(0.6), r.path(img)},
 		edgeNext:     {1.1, r.pal.accent, r.path(img)},
 		edgeFollowed: {1.3, done, r.path(img)},
 		// The same three for arrows that go back: red once it had to.
-		edgeFollowed + 1 + edgeAhead:    {0.85, r.gray(0.48), r.path(img)},
+		edgeFollowed + 1 + edgeAhead:    {0.85, r.gray(0.6), r.path(img)},
 		edgeFollowed + 1 + edgeNext:     {1.1, r.pal.accent, r.path(img)},
 		edgeFollowed + 1 + edgeFollowed: {1.3, again, r.path(img)},
 	}
@@ -1047,10 +1049,13 @@ func (r *renderer) hint(img *image.RGBA, s string, cx, cy float64) {
 }
 
 func (r *renderer) flowBox(img *image.RGBA, n *flowNode, cx, cy float64) {
-	fill, edge, text, wide, bold := r.gray(0.055), r.gray(0.30), r.pal.text, 1.0, weightRegular
+	fill, edge, text, wide, bold := r.gray(0.03), r.gray(0.5), r.pal.text, 1.0, weightRegular
+	if n.shape == shapeDiamond {
+		fill, edge = r.wash(r.pal.ask(), 0.14), r.pal.ask()
+	}
 	switch n.state {
 	case StatusDone:
-		fill, edge = r.solid(r.pal.good(), 0.12), r.pal.good()
+		fill, edge = r.wash(r.pal.good(), 0.14), r.pal.good()
 	case StatusActive:
 		fill, edge, text, bold = r.pal.accent, r.pal.accent, r.pal.check, weightBold
 		r.glow(img, n.stepGlow(cx, cy), glowEdge)

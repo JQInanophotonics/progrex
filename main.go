@@ -21,12 +21,12 @@ const usage = `progrex: see what your coding agent is doing, live in a Rex pane
 Usage: progrex [--list NAME] COMMAND [ARGS]
 
 Showing the list
-  show [--below] [--ratio PCT] [--theme T]   open the viewer beside your pane (30% by default, no focus change); idempotent.
+  show [--below] [--ratio PCT]               open the viewer beside your pane (30% by default, no focus change); idempotent.
                                              It needs a plan first, or --no-plan for a simple list of tasks
   hide                                       close the viewer pane
-  view [--theme terminal|light|dark] [--scale N]
+  view [--scale N]
                                              run the viewer in this terminal (/ finds, q quits)
-  render -o FILE.png [--width PT] [--height PT] [--scale N] [--theme T]
+  render -o FILE.png [--width PT] [--height PT] [--scale N] [--colors "TEXT BACKGROUND RED GREEN YELLOW BLUE"]
                                              write a PNG of the list
 
 Writing the whole list
@@ -89,7 +89,7 @@ Settings: $PROGREX_FONT and $PROGREX_FONT_BOLD (font files), $PROGREX_SCALE, $XD
 show passes them to the viewer pane.
 `
 
-var version = "0.1.5"
+var version = "0.1.6"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -263,7 +263,6 @@ func run(args []string) error {
 		fs := flag.NewFlagSet("show", flag.ContinueOnError)
 		below := fs.Bool("below", false, "split below instead of right")
 		ratio := fs.Int("ratio", 30, "pane share of the split, percent")
-		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")
 		noPlan := fs.Bool("no-plan", false, "it's a simple list of tasks, with no plan")
 		if err := fs.Parse(args); err != nil {
 			return err
@@ -284,20 +283,19 @@ func run(args []string) error {
 		if *below {
 			split = "below"
 		}
-		return showPane(name, showOptions{split: split, ratio: *ratio, theme: *theme, label: paneName(l)})
+		return showPane(name, showOptions{split: split, ratio: *ratio, label: paneName(l)})
 
 	case "hide":
 		return hidePane(name)
 
 	case "view":
 		fs := flag.NewFlagSet("view", flag.ContinueOnError)
-		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")
 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
 		namePane := fs.Bool("name-pane", false, "name the pane after the plan")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
-		return runView(name, viewOptions{theme: *theme, scale: *scale, name: *namePane})
+		return runView(name, viewOptions{scale: *scale, name: *namePane})
 
 	case "render":
 		fs := flag.NewFlagSet("render", flag.ContinueOnError)
@@ -305,7 +303,7 @@ func run(args []string) error {
 		width := fs.Float64("width", 520, "width in points")
 		height := fs.Float64("height", 0, "height in points (0: fit the content)")
 		scale := fs.Float64("scale", 2, "device pixels per point")
-		theme := fs.String("theme", "light", "light or dark")
+		colors := fs.String("colors", "", "a theme's text, background, red, green, yellow and blue, like \"#4c4f69 #eff1f5 ...\" (default: the one the pane was last drawn in)")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
@@ -325,11 +323,14 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		pal := lightPalette
-		if *theme == "dark" {
-			pal = darkPalette
+		th, err := lastTheme()
+		if *colors != "" {
+			th, err = parseTheme(*colors)
 		}
-		r := &renderer{fonts: fonts, scale: *scale, pal: pal, dots: true}
+		if err != nil {
+			return err
+		}
+		r := &renderer{fonts: fonts, scale: *scale, pal: th.palette(), dots: true}
 		r.wrapList(l, float64(int(*width**scale))/(*scale)-marginRight) // before measuring its height
 		h := *height
 		if h == 0 {
