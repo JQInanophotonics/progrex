@@ -215,6 +215,11 @@ func blockText(b *block) string {
 
 // about says what a stop is, for the agent.
 func (s stop) about() string {
+	if s.step != nil && s.quote != "" {
+		whole := s
+		whole.quote = ""
+		return fmt.Sprintf("%q, in %s", s.quote, strings.ToLower(whole.about()[:1])+whole.about()[1:])
+	}
 	switch {
 	case s.step != nil && s.step.text == "":
 		return "The loop back to step " + s.step.id
@@ -361,7 +366,13 @@ func (r *renderer) noteText(img *image.RGBA, x0, x1, y0 float64) {
 	face, track := r.fonts.face(false, r.px()), tracking*r.px()
 	wide := func(s string) float64 { return r.measure(face, s, track) / r.scale }
 	if text == "" {
-		r.text(img, noteEmpty, x, y+baselineOffset, false, r.pal.doneText, 0)
+		say := noteEmpty
+		if _, _, ok := splitCard(r.edit.key); ok || isLetters(r.edit.key) {
+			say = "Comment on the selected text"
+		} else if strings.HasPrefix(r.edit.key, "step ") {
+			say = "Select text above, or comment on the step"
+		}
+		r.text(img, say, x, y+baselineOffset, false, r.pal.doneText, 0)
 	}
 	for i, from := range starts {
 		to := len(text)

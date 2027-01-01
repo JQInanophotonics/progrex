@@ -351,10 +351,8 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		r := &renderer{fonts: fonts, scale: *scale, pal: th.palette(), dots: true, waits: waits, notes: map[string]int{}}
-		for i, n := range rv.Notes {
-			r.notes[n.Key] = i + 1
-		}
+		r := &renderer{fonts: fonts, scale: *scale, pal: th.palette(), dots: true, waits: waits}
+		r.number(rv.Notes)
 		r.wrapList(l, float64(int(*width**scale))/(*scale)-marginRight) // before measuring its height
 		h := *height
 		if h == 0 {

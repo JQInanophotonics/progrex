@@ -41,7 +41,8 @@ and the empty blocks are the rounds left.
 Until the first step starts, the pane asks for your approval. Select
 text in the plan as in a text editor, and type a note about it: drag over it,
 double-click a word, or triple-click a paragraph. Click a step of the graph to see its
-title and its todo, and write your comment under them. Then click
+title and its todo, and write your comment under them. You can select text there
+too, to comment on only that. Then click
 **Approve** or **Request changes**: all your notes go to the agent in one
 message, as if you had typed it. If the agent is asking you something, the
 message waits until you have answered. Send before you start typing in the

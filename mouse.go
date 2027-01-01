@@ -52,6 +52,11 @@ func (p *pixelMouse) place(ev termEvent, ws winSize, w *bufio.Writer) termEvent 
 			w.Flush()
 		}
 	} else if ev.mouse != mouseDrag { // it was let go
+		if p.state == 1 { // let go before they came: try again at the next press
+			p.state = 0
+			fmt.Fprint(w, pixelOff)
+			w.Flush()
+		}
 		if ev.click = ev.row == p.downRow; ev.click {
 			ev.mouse = mouseNone
 		} else {

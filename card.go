@@ -15,6 +15,7 @@ type card struct {
 	rows           []float64 // each item's first center line
 	title          []string  // what the step says
 	step, notable  bool
+	key            string  // the step's
 	field          float64 // the top of the note being written, or 0
 }
 
@@ -32,7 +33,7 @@ func (n *flowNode) opens() bool { return n.hint != "" }
 func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 	key := r.sel
 	if r.edit != nil {
-		key = r.edit.key
+		key = stepKey(r.edit.key)
 	} else if !r.peek {
 		return c, false
 	}
@@ -42,7 +43,7 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 		return c, false
 	}
 	st := all[i]
-	c.step, c.notable = true, st.notable()
+	c.step, c.notable, c.key = true, st.notable(), st.key
 	c.items = slices.Clone(st.step.tasks)
 	if len(c.items) == 0 && len(st.step.rounds) == 0 {
 		c.items = []Item{{Text: "No todo for this step", kind: kindNote}}
@@ -130,6 +131,7 @@ func (r *renderer) drawCard(img *image.RGBA, c card, dy float64) {
 	fill.A = 255
 	r.fillRoundRect(img, c.x0, c.y0+dy, c.x1, c.y1+dy, 9, fill)
 	r.fillRing(img, roundRect(c.x0, c.y0+dy, c.x1, c.y1+dy, 9), roundRect(c.x0+1.8, c.y0+dy+1.8, c.x1-1.8, c.y1+dy-1.8, 7.2), r.pal.accent)
+	r.cardMarks(img, c, dy, false)
 	for i, line := range c.title {
 		r.text(img, line, c.x0+cardPad, c.y0+dy+cardPad+lineH/2-2+float64(i)*lineH+baselineOffset, true, r.pal.title, 0)
 	}
@@ -148,6 +150,7 @@ func (r *renderer) drawCard(img *image.RGBA, c card, dy float64) {
 			r.item(img, it, left, right, cy, nil)
 		}
 	}
+	r.cardMarks(img, c, dy, true)
 	say := "enter: close"
 	if c.field > 0 {
 		r.drawField(img, c.x0+cardPad, c.x1-cardPad, c.field+dy)

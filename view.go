@@ -192,6 +192,8 @@ type textDrag struct {
 	moved bool
 	x, y  float64 // where that was
 	at    time.Time
+	step  string // it's in this step's card, whose text is doc
+	doc   planDoc
 }
 
 // sendNews is how sending the notes is going.
@@ -636,10 +638,8 @@ func runView(name string, opt viewOptions) error {
 		offsetPx := int(math.Round(shown * scale))
 
 		newRenderer := func() *renderer {
-			r := &renderer{fonts: fonts, scale: scale, pal: pal, sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear, edit: edit, waits: waits, notes: map[string]int{}}
-			for i, n := range rv.Notes {
-				r.notes[n.Key] = i + 1
-			}
+			r := &renderer{fonts: fonts, scale: scale, pal: pal, sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear, edit: edit, waits: waits}
+			r.number(rv.Notes)
 			if ring.alpha > 0 {
 				g := ring
 				r.ring = &g
@@ -1189,7 +1189,7 @@ func runView(name string, opt viewOptions) error {
 		if !st.notable() || sending {
 			return
 		}
-		sel, peek = st.key, false
+		sel, peek = stepKey(st.key), false
 		edit = &noteEdit{key: st.key, about: st.about()}
 		if i := rv.at(st.key); i >= 0 {
 			edit.field.text = rv.Notes[i].Text
@@ -1245,7 +1245,13 @@ func runView(name string, opt viewOptions) error {
 	noteKey := func(k keyPress) {
 		switch {
 		case k.is(keyEnter, 0):
-			endNote(true)
+			step, _, inCard := splitCard(edit.key)
+			inCard = inCard && strings.TrimSpace(edit.field.text) != ""
+			if endNote(true); inCard { // the card stays, for the next one
+				if st, ok := findStop(stops(list), step); ok {
+					comment(st)
+				}
+			}
 			return
 		case k.is(keyEscape, 0) || k.is('c', modCtrl):
 			endNote(false)
@@ -1408,6 +1414,46 @@ func runView(name string, opt viewOptions) error {
 		}
 		return gap, gap
 	}
+	// cardText is the text of the open card, if a point is on it.
+	cardText := func(x, y float64) (d planDoc, step string, ok bool) {
+		r := &renderer{fonts: fonts, scale: scale, sel: sel, peek: peek, edit: edit}
+		_, h := layout(list)
+		c, ok := r.openCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
+		if !ok || !c.notable || !c.covers(x, y, 0) || c.field > 0 && y > c.field-4 {
+			return d, "", false
+		}
+		return r.cardDoc(c), c.key, true
+	}
+	// about makes the card's note about some of its text, or about the step
+	// when there's none, and keeps what was written about something else.
+	about := func(step, letters string) {
+		key := step
+		if letters != "" {
+			key += cardSep + letters
+		}
+		if edit != nil && edit.key == key {
+			return
+		}
+		st, ok := findStop(stops(list), key)
+		if !ok {
+			return
+		}
+		if edit != nil && strings.TrimSpace(edit.field.text) != "" {
+			endNote(true)
+		}
+		sel, peek = step, false
+		edit = &noteEdit{key: key, about: st.about()}
+		if i := rv.at(key); i >= 0 {
+			edit.field.text = rv.Notes[i].Text
+			edit.field.moveTo(len(edit.field.text), false)
+		}
+		geoGen++
+		if len(events) > 0 {
+			typed = time.After(5 * time.Millisecond)
+		} else {
+			draw(false)
+		}
+	}
 	// mouse selects in the plan's text as a text editor does. Letting go of a
 	// selection starts a note on it, and a plain click only clears it. It says
 	// whether the event was for that.
@@ -1420,16 +1466,27 @@ func runView(name string, opt viewOptions) error {
 		case mouseDown:
 			was := drag
 			drag = textDrag{x: x, y: y, at: time.Now(), unit: 1}
-			if ev.row > listRows || sending || edit != nil && onNote(x, y) {
+			if was.unit > 0 && !was.moved && time.Since(was.at) < 450*time.Millisecond && math.Hypot(x-was.x, y-was.y) < 6 {
+				drag.unit = was.unit%3 + 1
+			}
+			if ev.row > listRows || sending {
+				return true
+			}
+			if d, step, ok := cardText(x, y); ok {
+				drag.on, drag.step, drag.doc = true, step, d
+				drag.a, drag.b = unitAt(&d, drag.unit, x, y)
+				if letters := d.key(drag.a, drag.b); letters != "" || edit != nil {
+					about(step, letters)
+				}
+				return true
+			}
+			if edit != nil && onNote(x, y) {
 				return true
 			}
 			geo = nil // still unfolding: skip to the end of it
 			d := docOf(stops(list))
 			if _, _, in := d.at(x, y); !in {
 				return true
-			}
-			if was.unit > 0 && !was.moved && time.Since(was.at) < 450*time.Millisecond && math.Hypot(x-was.x, y-was.y) < 6 {
-				drag.unit = was.unit%3 + 1
 			}
 			drag.on = true
 			endNote(true)
@@ -1443,7 +1500,12 @@ func runView(name string, opt viewOptions) error {
 			if !drag.on || !drag.moved && math.Hypot(x-drag.x, y-drag.y) < 2 {
 				return true
 			}
-			d := docOf(stops(list))
+			d := drag.doc
+			if drag.step == "" {
+				d = docOf(stops(list))
+			} else if now, _, ok := cardText(x, y); ok {
+				d = now // the card can have moved
+			}
 			if ev.first && !drag.moved && drag.unit == 1 { // more exactly where it started
 				drag.a, drag.b = unitAt(&d, 1, x, y)
 				drag.x, drag.y = x, y
@@ -1451,7 +1513,11 @@ func runView(name string, opt viewOptions) error {
 			}
 			drag.moved = true
 			a, b := unitAt(&d, drag.unit, x, y)
-			if key := d.key(min(a, drag.a), max(b, drag.b)); key != sel {
+			if drag.step != "" {
+				if letters := d.key(min(a, drag.a), max(b, drag.b)); letters != "" || edit != nil {
+					about(drag.step, letters)
+				}
+			} else if key := d.key(min(a, drag.a), max(b, drag.b)); key != sel {
 				sel = key
 				geoGen++
 				if len(events) > 0 {
@@ -1466,7 +1532,10 @@ func runView(name string, opt viewOptions) error {
 			return ev.mouse != mouseNone
 		}
 		drag.on = false
-		if isLetters(sel) {
+		if drag.step != "" {
+			showNote()
+			draw(false)
+		} else if isLetters(sel) {
 			commentSelected()
 		}
 		return true
@@ -1498,7 +1567,7 @@ func runView(name string, opt viewOptions) error {
 		}
 		was := ""
 		if edit != nil { // a click elsewhere keeps what's written
-			was = edit.key
+			was = stepKey(edit.key)
 			r := &renderer{fonts: fonts, scale: scale, edit: edit}
 			_, h := layout(list)
 			c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)

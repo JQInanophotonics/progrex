@@ -84,7 +84,7 @@ func TestPixelMouse(t *testing.T) {
 		wantClick bool
 	}{
 		{"pixels", termEvent{mouse: mouseUp, col: 310, row: 80}, 2, 20, 3, true},
-		{"still cells", termEvent{click: true, col: 20, row: 3}, 1, 20, 3, true},
+		{"still cells", termEvent{click: true, col: 20, row: 3}, 0, 20, 3, true},
 		{"some other unit", termEvent{mouse: mouseUp, col: 620, row: 160}, 3, 20, 3, true},
 	} {
 		var p pixelMouse
@@ -92,5 +92,39 @@ func TestPixelMouse(t *testing.T) {
 		if ev := p.place(c.next, ws, w); p.state != c.state || ev.col != c.col || ev.row != c.row || ev.click != c.wantClick {
 			t.Errorf("%s: state %d, %+v", c.name, p.state, ev)
 		}
+	}
+}
+
+func TestSelectTextInCard(t *testing.T) {
+	l := notedList(t)
+	l.Groups = []Group{{Title: "Profile", Step: "A", Items: []Item{{ID: 1, Text: "Record a trace", Status: StatusPending}, {ID: 2, Text: "List the slowest requests", Status: StatusPending}}}}
+	out, all, r := shownList(t, l, review{})
+	r.edit = &noteEdit{key: "step p0 A"}
+	c, ok := r.openCard(out, 400, 900)
+	if !ok || c.field == 0 {
+		t.Fatalf("no card to write in: %+v", c)
+	}
+	d := r.cardDoc(c)
+	if s := string(d.r); s != "Profile\nRecord a trace\nList the slowest requests\n" {
+		t.Fatalf("%q", s)
+	}
+	w := d.blocks[2].block.words[2]
+	_, letter, in := d.at(marginLeft+indent+(w.x0()+w.x1())/2, c.rows[1])
+	a, b := d.wordOf(letter)
+	if !in || string(d.r[a:b]) != "slowest" {
+		t.Errorf("it finds %q", string(d.r[a:b]))
+	}
+	key := c.key + cardSep + d.key(a, b)
+	st, ok := findStop(all, key)
+	if want := `"slowest", in step A (Profile)`; !ok || st.about() != want || !st.notable() {
+		t.Errorf("about %q", st.about())
+	}
+	r.edit = &noteEdit{key: key}
+	if c2, ok := r.noteCard(out, 400, 900); !ok || !c2.step || c2.y0 != c.y0 {
+		t.Error("the card moves or goes when its text is selected")
+	}
+	r.number([]note{{key, "", "x"}})
+	if r.notes["step p0 A"] != 1 {
+		t.Error("the step doesn't show the note's number")
 	}
 }

@@ -163,6 +163,13 @@ func (d *planDoc) find(key string) (a, b int, ok bool) {
 
 // findStop finds a stop by its key, which can also be some of the plan's text.
 func findStop(all []stop, key string) (stop, bool) {
+	if step, letters, ok := splitCard(key); ok {
+		st, ok := findStop(all, step)
+		if f := strings.SplitN(letters, " ", 4); ok && len(f) == 4 {
+			st.key, st.quote = key, strings.ReplaceAll(f[3], "\n", " ")
+		}
+		return st, ok
+	}
 	if !isLetters(key) {
 		i := slices.IndexFunc(all, func(s stop) bool { return s.key == key })
 		if i < 0 {
@@ -296,9 +303,6 @@ func (r *renderer) word(img *image.RGBA, s string, x, next, y, size float64, w w
 // (x, y): each where its letters end, a little over them.
 func (r *renderer) textTags(img *image.RGBA, b *block, x, y float64) {
 	for _, t := range r.on.tags[b] {
-		cx, cy, s := x+t.x+3, y+t.y-8, fmt.Sprint(t.n)
-		r.fillCircle(img, cx, cy, 6.6, r.pal.bg)
-		r.fillCircle(img, cx, cy, 5.8, r.pal.accent)
-		r.str(img, s, cx-r.widthAt(s, 8.5, weightBold)/2, cy+3, 8.5, weightBold, r.pal.check)
+		r.smallBadge(img, t.n, x+t.x+3, y+t.y-8)
 	}
 }
