@@ -155,6 +155,7 @@ const (
 
 	animFrame = 8 * time.Millisecond  // ~120 Hz, a crop move costs a few bytes
 	foldFrame = 15 * time.Millisecond // ~60 Hz for frames that are new pictures
+	foldMost  = 60_000                // bytes: past this a frame is too slow to send for every step of a fold
 	easeTau   = 45 * time.Millisecond
 )
 
@@ -272,7 +273,6 @@ func runView(name string, opt viewOptions) error {
 	// once, and scrolls by moving the placement's window over it. A sheet is
 	// re-rendered only when the list, size, or theme changes, or when a very
 	// long list scrolls past the part of it that was rendered.
-	const maxSheetPx = 8192
 	type sheet struct {
 		id, top, height int // image ID; first content row and height, in pixels
 		gen             int // the row geometry it was drawn with (geoGen)
@@ -282,7 +282,6 @@ func runView(name string, opt viewOptions) error {
 		lastStamp string
 		lastSize  winSize
 		imgID     = 1
-		cur       sheet
 		list      = &List{}
 		scale     = 1.0
 
@@ -314,7 +313,7 @@ func runView(name string, opt viewOptions) error {
 		// toward geoTo. Every frame of that is a fresh image; geoGen counts
 		// the changes so the sheet knows when it's stale.
 		geo, geoTo []rowGeo
-		strips     stripSet // mid-fold frames, sent a band at a time
+		tiles      tileSet // the list on screen
 		// The working dots of what's running: small images over the list,
 		// each sent the first time it shows and then only swapped (glow.go).
 		dots      []dotImages
@@ -322,13 +321,9 @@ func runView(name string, opt viewOptions) error {
 		dotsAt    int // which of them shows, from 0; -1 for none
 		dotsEpoch = time.Now()
 		dotsDraw  *renderer
-		lastCell  [2]int      // a cell's size in pixels, when they were made
-		sheetImg  *image.RGBA // cur's pixels, to cut the edge fades from
-		bands     [2]int      // the faded top and bottom edge images, 0 for none
-		shownKey  string      // what's on screen, to skip placing it again
-		lastStrip time.Time   // when the last one went out
-		stripLook string      // what they showed
-		snap      bool        // a saved note: show its row at once
+		lastCell  [2]int    // a cell's size in pixels, when they were made
+		lastFold  time.Time // when the last picture of a fold went out
+		snap      bool      // a saved note: show its row at once
 		geoToH    float64
 		geoGen    int
 
@@ -509,7 +504,7 @@ func runView(name string, opt viewOptions) error {
 					sel = ""
 				}
 				peek = peek && strings.HasPrefix(sel, "step ")
-				if edit != nil && !hasStop(stops(l), edit.key) {
+				if edit != nil && !hasStop(stops(l), edit.stop()) {
 					// The agent took away what it's about: keep what was written.
 					rv.put(note{edit.key, edit.about, edit.field.text})
 					saveReview(name, rv)
@@ -631,6 +626,11 @@ func runView(name string, opt viewOptions) error {
 			shown = target // nothing to glide from
 			started = true
 		}
+		// A long way is a jump and a short glide: everything it passed would have
+		// to be sent.
+		if far := viewH; math.Abs(shown-target) > far {
+			shown = target + math.Copysign(far/3, shown-target)
+		}
 		shown = math.Max(0, math.Min(shown, maxOffset))
 		if shown != target {
 			startAnim()
@@ -653,129 +653,31 @@ func runView(name string, opt viewOptions) error {
 		if geo == nil {
 			_, contentH = layout(list)
 		}
-		still := shown == target && !find.open && !resized && (waits || edit != nil || isLetters(sel))
-		look := fmt.Sprint(geoGen, offsetPx, widthPx, viewPx, pal, clear)
-		if moving && !force && time.Since(lastStrip) < foldFrame {
+		if !moving || force || time.Since(lastFold) >= foldFrame {
 			// The easing runs every animFrame, but a fresh picture goes out
 			// at most every foldFrame: decoding them is the terminal's cost.
-		} else if still && !moving && !force && !changed && strips.active() && look == stripLook {
-			// It's what's there.
-		} else if moving || still {
-			// Mid-fold, or while the user reviews the plan: the view as strips,
-			// sending only the ones that changed.
-			if stripLook = look; force {
-				strips.key = "" // all of them again
+			if moving {
+				lastFold = time.Now()
 			}
-			lastStrip = time.Now()
-			img := newRenderer().Render(list, widthPx, viewPx, float64(offsetPx)/scale)
-			if fr := fadeRowsFor(scale, cellH, rows); fr > 0 && maxOffset > 0 {
-				top, bot := edgeFades(offsetPx, int(math.Round(maxOffset*scale)), fr*cellH)
-				fadeRows(img, 0, fr*cellH, true, top, clear, pal.bg)
-				fadeRows(img, viewPx-fr*cellH, fr*cellH, false, bot, clear, pal.bg)
+			v := tileView{
+				look: fmt.Sprint(geoGen, pal, clear, scale), offset: offsetPx, width: widthPx, cellH: cellH,
+				cols: ws.cols, rows: rows, blank: clear, all: force, nextID: &imgID,
+				render: func(top, height int) *image.RGBA {
+					return newRenderer().Render(list, widthPx, height, float64(top)/scale)
+				},
+				fadeEdge: func(img *image.RGBA, top bool, strength float64) {
+					fadeRows(img, 0, img.Bounds().Dy(), top, strength, clear, pal.bg)
+				},
 			}
-			todo := strips.changedStrips(img, cellH, rows, fmt.Sprint(widthPx, cellH, ws.cols, rows))
-			ids := make([]int, len(todo))
-			for i, st := range todo {
-				ids[i] = imgID
-				imgID++
-				kittyUploadEncoded(w, st.enc, ids[i])
-			}
-			// Swap them in at once: place the new, drop what they replace.
-			fmt.Fprint(w, "\x1b[?2026h")
-			for i, st := range todo {
-				kittyPlaceAt(w, st.row, ids[i], 0, widthPx, st.h, ws.cols, st.rows)
-				if old := strips.ids[st.k]; old != 0 {
-					kittyDelete(w, old)
-				}
-				strips.ids[st.k], strips.pix[st.k] = ids[i], st.px
-			}
-			for _, id := range append(strips.stale, bands[:]...) {
-				if id != 0 {
-					kittyDelete(w, id)
+			if shown == target && maxOffset > 0 { // not while it glides: they'd be new every frame
+				v.fade = fadeRowsFor(scale, cellH, rows)
+				if v.fade > 0 {
+					v.top, v.bottom = edgeFades(offsetPx, int(math.Round(maxOffset*scale)), v.fade*cellH)
 				}
 			}
-			strips.stale, bands, shownKey = nil, [2]int{}, ""
-			if cur.valid {
-				kittyDelete(w, cur.id)
-				cur = sheet{}
-			}
-			fmt.Fprint(w, "\x1b[?2026l")
-		} else {
-			replaced := 0 // a sheet this one replaces, to drop once it's placed
-			if force || changed || !cur.valid || cur.gen != geoGen || offsetPx < cur.top || offsetPx+viewPx > cur.top+cur.height {
-				contentPx := int(math.Ceil(contentH * scale))
-				height := max(viewPx, min(contentPx, maxSheetPx))
-				top := 0
-				if contentPx > height {
-					// Center the view in the rendered part of a very long list.
-					top = max(0, min(offsetPx-(height-viewPx)/2, contentPx-height))
-				}
-				img := newRenderer().Render(list, widthPx, height, float64(top)/scale)
-				next := sheet{id: imgID, top: top, height: height, gen: geoGen, valid: true}
-				imgID++
-				if err := kittyUpload(w, img, next.id); err != nil {
-					return
-				}
-				if cur.valid {
-					replaced = cur.id
-				}
-				cur, sheetImg = next, img
-			}
-
-			// Put the sheet's crop on screen, with faded edges cut from it
-			// where there's more to scroll to. Unless it's what's there.
-			sy := offsetPx - cur.top
-			fr := 0
-			if maxOffset > 0 {
-				fr = fadeRowsFor(scale, cellH, rows)
-			}
-			fadePx := fr * cellH
-			top, bot := 0.0, 0.0
-			if fr > 0 {
-				top, bot = edgeFades(offsetPx, int(math.Round(maxOffset*scale)), fadePx)
-			}
-			key := fmt.Sprint(cur.id, sy, fr, top, bot, rows, widthPx, ws.cols)
-			leftovers := strips.active() || len(strips.stale) > 0
-			if replaced != 0 || force || leftovers || key != shownKey {
-				shownKey = key
-				var next [2]int
-				if fr > 0 {
-					edges := []*image.RGBA{
-						fadeBand(sheetImg, sy, fadePx, true, top, clear, pal.bg),
-						fadeBand(sheetImg, sy+viewPx-fadePx, fadePx, false, bot, clear, pal.bg),
-					}
-					for i, e := range edges {
-						next[i] = imgID
-						imgID++
-						kittyUpload(w, e, next[i])
-					}
-				}
-				old := append([]int{replaced}, bands[:]...)
-				old = append(old, strips.ids...)
-				old = append(old, strips.stale...)
-				place := func() {
-					if fr > 0 {
-						kittyPlaceAt(w, 1+fr, cur.id, sy+fadePx, widthPx, viewPx-2*fadePx, ws.cols, rows-2*fr)
-						kittyPlaceAt(w, 1, next[0], 0, widthPx, fadePx, ws.cols, fr)
-						kittyPlaceAt(w, rows-fr+1, next[1], 0, widthPx, fadePx, ws.cols, fr)
-					} else {
-						kittyPlace(w, cur.id, sy, widthPx, viewPx, ws.cols, rows)
-					}
-					// Then drop what that replaced, so nothing flashes.
-					for _, id := range old {
-						if id != 0 {
-							kittyDelete(w, id)
-						}
-					}
-				}
-				if fr == 0 && replaced == 0 && !leftovers && bands == [2]int{} {
-					guarded(true, place) // only the crop moved
-				} else {
-					fmt.Fprint(w, "\x1b[?2026h") // the parts change together
-					place()
-					fmt.Fprint(w, "\x1b[?2026l")
-				}
-				bands, strips = next, stripSet{}
+			tiles.show(w, v)
+			if moving && geo != nil && tiles.sent > foldMost {
+				copy(geo, geoTo) // too much to send for every frame: go right to the end
 			}
 		}
 
@@ -1228,12 +1130,19 @@ func runView(name string, opt viewOptions) error {
 		for _, st := range stops(list) {
 			if st.key == sel || st.item != nil && st.item.kind == kindRemark && sel == "note "+st.item.key {
 				if st.item != nil && st.item.kind == kindRemark {
-					sel = st.item.key // what it's about, which may be folded away
-					if of, ok := findStop(stops(list), sel); ok {
-						comment(of)
+					// Right there in the list: what it's about can be folded or far away.
+					i := rv.at(st.item.key)
+					if i < 0 || sending {
 						return
 					}
-					say("Unfold what this note is about to change it", 5*time.Second)
+					sel, peek = "", false
+					edit = &noteEdit{key: rv.Notes[i].Key, about: rv.Notes[i].About, inList: true}
+					edit.field.text = rv.Notes[i].Text
+					edit.field.moveTo(len(edit.field.text), false)
+					scrollTo(target)
+					geoGen++
+					showNote()
+					draw(false)
 					return
 				}
 				comment(st)
@@ -1246,7 +1155,7 @@ func runView(name string, opt viewOptions) error {
 		switch {
 		case k.is(keyEnter, 0):
 			step, _, inCard := splitCard(edit.key)
-			inCard = inCard && strings.TrimSpace(edit.field.text) != ""
+			inCard = inCard && !edit.inList && strings.TrimSpace(edit.field.text) != ""
 			if endNote(true); inCard { // the card stays, for the next one
 				if st, ok := findStop(stops(list), step); ok {
 					comment(st)
@@ -1539,6 +1448,29 @@ func runView(name string, opt viewOptions) error {
 			return ev.mouse != mouseNone
 		}
 		drag.on = false
+		// A plain click on text that has a note opens it.
+		if !drag.moved && drag.unit == 1 {
+			d, before := drag.doc, drag.step+cardSep
+			if drag.step == "" {
+				d, before = docOf(stops(list)), ""
+			}
+			gap, letter, _ := d.at(x, y)
+			for _, n := range rv.Notes {
+				letters, ok := strings.CutPrefix(n.Key, before)
+				if !ok || !isLetters(letters) {
+					continue
+				}
+				if a, b, ok := d.find(letters); ok && (a <= letter && letter < b || gap == b) {
+					if drag.step != "" {
+						about(drag.step, letters)
+					} else if st, ok := findStop(stops(list), n.Key); ok {
+						comment(st)
+						return true
+					}
+					break
+				}
+			}
+		}
 		if drag.step != "" {
 			showNote()
 			draw(false)
@@ -1548,8 +1480,8 @@ func runView(name string, opt viewOptions) error {
 		return true
 	}
 	// clicked acts on the row under a click.
-	clicked := func(col, row int) {
-		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+	clicked := func(ev termEvent) {
+		x, y, row := ev.x/scale, shown+ev.y/scale, ev.row
 		if b := reviewing(); b.show && row > listRows {
 			endNote(true)
 			b = reviewing()
@@ -1574,16 +1506,17 @@ func runView(name string, opt viewOptions) error {
 		}
 		was := ""
 		if edit != nil { // a click elsewhere keeps what's written
-			was = stepKey(edit.key)
+			if !edit.inList {
+				was = stepKey(edit.key)
+			}
 			r := &renderer{fonts: fonts, scale: scale, edit: edit}
 			_, h := layout(list)
 			c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
-			if y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale; ok && c.covers(x, y, 0) {
+			if ok && c.covers(x, y, 0) {
 				return
 			}
 			endNote(true)
 		}
-		y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
 		if c, ok := openCard(); ok && c.covers(x, y, 0) {
 			peekAt(false)
 			return
@@ -1601,7 +1534,7 @@ func runView(name string, opt viewOptions) error {
 			case st.block != nil:
 				half = st.half + 3
 			case st.item.kind == kindRemark:
-				if y > st.y-itemPitch/2 && y < st.y+itemPitch/2+st.extra {
+				if y > st.y-itemPitch/2 && y < st.y+itemPitch/2+st.extra+4 {
 					act(st)
 					return
 				}
@@ -1919,6 +1852,8 @@ func runView(name string, opt viewOptions) error {
 				return nil
 			}
 			switch {
+			case ev.pixels:
+				pixels.sure = true
 			case ev.scheme:
 				queryColors(w)
 				w.Flush()
@@ -1928,7 +1863,7 @@ func runView(name string, opt viewOptions) error {
 				}
 			case ev.mouse != mouseNone || ev.click:
 				if ev = pixels.place(ev, lastSize, w); !mouse(ev) && ev.click {
-					clicked(ev.col, ev.row)
+					clicked(ev)
 				}
 			case ev.scroll != scrollNone:
 				scrollBy(ev.scroll)

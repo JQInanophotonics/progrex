@@ -63,6 +63,7 @@ type termEvent struct {
 	mouse  mouseKind
 	x, y   float64 // where the mouse was, in the pane's pixels
 	first  bool    // the first report in pixels
+	pixels bool    // the terminal says that mouse reports are in pixels from now on
 	col    int
 	row    int
 }
@@ -287,6 +288,9 @@ func (d *keyDecoder) csi(seq string, emit func(termEvent)) {
 				}
 			}
 		}
+		return
+	case seq == "?1016;1$y":
+		emit(termEvent{pixels: true})
 		return
 	case strings.HasPrefix(params, "?") || strings.HasPrefix(params, ">"):
 		return // replies, such as the keyboard protocol's flags

@@ -65,7 +65,7 @@ the pane waits for your approval, and you can comment on anything in it:
 - **A step of the graph:** click it to see its title and its todo. Select some of
   that text to comment on it, or only type to comment on the whole step.
 - **Your notes** are numbered and listed under the graph. Click one to change it,
-  and empty it to remove it.
+  there or on the highlighted text, and empty it to remove it.
 
 Then click **Approve** or **Request changes**. All your notes go to the agent in one
 message, as if you had typed it, each with exactly where it is:

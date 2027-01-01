@@ -165,7 +165,7 @@ func (d *planDoc) find(key string) (a, b int, ok bool) {
 
 // findStop finds a stop by its key, which can also be some of the plan's text.
 func findStop(all []stop, key string) (stop, bool) {
-	if step, letters, ok := splitCard(key); ok {
+	if step, letters, ok := splitCard(key); ok && !strings.HasPrefix(key, "note ") {
 		st, ok := findStop(all, step)
 		if f := strings.SplitN(letters, " ", 4); ok && len(f) == 4 {
 			st.key, st.quote = key, strings.ReplaceAll(f[3], "\n", " ")

@@ -309,6 +309,15 @@ func (r *renderer) remarkRow(img *image.RGBA, it *Item, left, right, cy float64,
 type noteEdit struct {
 	key, about string
 	field      textField
+	inList     bool // it's changed where it is in the list of notes
+}
+
+// stop is the key of the stop it's written at.
+func (e *noteEdit) stop() string {
+	if e.inList {
+		return "note " + e.key
+	}
+	return e.key
 }
 
 const noteEmpty = "Write a comment"
@@ -319,9 +328,16 @@ func (r *renderer) noteCard(l *List, right, height float64) (c card, ok bool) {
 	if r.edit == nil {
 		return c, false
 	}
-	st, ok := findStop(stops(l), r.edit.key)
+	st, ok := findStop(stops(l), r.edit.stop())
 	if !ok {
 		return c, false
+	}
+	if r.edit.inList { // over the note itself, under what it's about
+		c.x0 = marginLeft + indent + textX - cardPad
+		c.x1 = math.Min(right, c.x0+480)
+		c.y0 = st.y + lineH/2
+		c.y1 = c.y0 + 2*cardPad + float64(len(r.wrapText(r.edit.field.text, c.x1-c.x0-2*cardPad-4, false)))*lineH + 4
+		return c, true
 	}
 	if st.step != nil { // in its card, under its todo
 		return r.openCard(l, right, height)

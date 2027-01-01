@@ -106,6 +106,19 @@ func TestPixelMouseAfterAQuickClick(t *testing.T) {
 	}
 }
 
+func TestPixelMouseNearTheTopLeft(t *testing.T) {
+	ws := winSize{rows: 50, cols: 120, xpix: 1920, ypix: 1700}
+	w := bufio.NewWriter(io.Discard)
+	said := false
+	(&keyDecoder{}).feed([]byte("\x1b[?1016;1$y"), func(e termEvent) { said = e.pixels })
+	p := pixelMouse{sure: said}
+	p.place(termEvent{mouse: mouseDown, col: 20, row: 3}, ws, w)
+	p.place(termEvent{click: true, col: 20, row: 3}, ws, w)
+	if ev := p.place(termEvent{mouse: mouseDown, col: 80, row: 32}, ws, w); ev.x != 80 || ev.col != 6 || ev.row != 1 {
+		t.Errorf("state %d, %+v", p.state, ev)
+	}
+}
+
 func TestSelectTextInCard(t *testing.T) {
 	l := notedList(t)
 	l.Groups = []Group{{Title: "Profile", Step: "A", Items: []Item{{ID: 1, Text: "Record a trace", Status: StatusPending}, {ID: 2, Text: "List the slowest requests", Status: StatusPending}}}}

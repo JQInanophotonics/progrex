@@ -32,7 +32,8 @@ func (n *flowNode) opens() bool { return n.hint != "" }
 // list, whose rows end at right and which is height tall.
 func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 	key := r.sel
-	if r.edit != nil {
+	editing := r.edit != nil && !r.edit.inList
+	if editing {
 		key = stepKey(r.edit.key)
 	} else if !r.peek {
 		return c, false
@@ -53,7 +54,7 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 	}
 	c.items = append(c.items, st.step.rounds...)
 	most, w := right-marginLeft-2*cardPad, 120.0
-	if r.edit != nil {
+	if editing {
 		w = math.Min(most, 300)
 	}
 	title := st.step.text
@@ -102,7 +103,7 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 		tall += pitch + it.textExtra()
 	}
 	w = math.Min(w, most) + 2*cardPad
-	if r.edit != nil {
+	if editing {
 		c.field = tall + 6
 		tall = c.field + r.fieldTall(w-2*cardPad)
 	}
