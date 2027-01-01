@@ -25,7 +25,7 @@ it changed. You don't have to scroll back through the transcript to find out.
 
 | Section | What it shows |
 | --- | --- |
-| **Plan** | The agent's plan, a Markdown file. Press `enter` to read all of it. |
+| **Plan** | The agent's plan, a Markdown file. Click it to fold or unfold its text. |
 | **Graph** | The plan's flowchart: the running step, the path taken so far, and a box around each loop, one inside the other when they nest. |
 | **Todo** | What there is to do, with a part for each step of the graph. The parts start folded. |
 | **Changed files** | Files that differ from the last commit. Click one to see its diff. |
@@ -35,6 +35,18 @@ in a loop, you also see how the loop is going: what number it's improving and th
 goal, a bar with the result of each round, and what changed in each one. In the
 bar, gray is the first round, green is better, red is worse, blue is running now,
 and the empty blocks are the rounds left.
+
+### Review the plan before the work starts
+
+Until the first step starts, the pane asks for your approval. Click a paragraph, a
+list, a table or a box of the graph, and type a note about it. Then click
+**Approve** or **Request changes**: all your notes go to the agent in one
+message, as if you had typed it. If the agent is asking you something, the
+message waits until you have answered. Send before you start typing in the
+agent's own prompt, because the message goes in after what is already there.
+
+When the agent changes the plan, the pane asks again. Once the work is under way,
+select a step and press `c` to comment on it, and click **Send notes**.
 
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
@@ -53,8 +65,8 @@ them. When you switch themes, the pane follows.
 
 ## Install
 
-You need [Rex](https://superlogical.com) on macOS or Linux. To see diffs and the
-full plan nicely you also need [leaf](https://github.com/DeepanshuMishraa/leaf).
+You need [Rex](https://superlogical.com) on macOS or Linux. To see diffs
+nicely you also need [leaf](https://github.com/DeepanshuMishraa/leaf).
 Without it they open as plain text in `less`.
 
 ```bash
@@ -101,10 +113,12 @@ Click the pane first, or move to it. The keys are Neovim's.
 | `]]` / `[[` | next / previous section |
 | `j` / `k` | down / up: sections, the graph's steps, files |
 | `h` / `l` | the step to the left / right, in the graph |
-| `enter` | on a step, show its todo and its loop's results, and again to close it; on Plan, open the whole plan; on a file, open its diff; elsewhere, fold |
+| `enter` | on a step, show its todo and its loop's results, and again to close it; on a file, open its diff; elsewhere, fold |
 | `za`, `zo`, `zc`, `zR`, `zM` | fold or unfold, open, close, open all, close all |
 | `gg` / `G`, `ctrl-d` / `ctrl-u` | top / bottom, half a page down / up |
 | `/`, then `n` / `N` | search, next / previous match |
+| `c` | comment on the selected step |
+| `S`, then `a` / `r` / `s` | send: approve, request changes, or only the notes |
 | `f` | follow the running item again |
 | `q` | close the step's todo, or else the pane |
 

@@ -1001,6 +1001,15 @@ func (r *renderer) drawFlow(img *image.RGBA, f *flow, x0, y0 float64) {
 			r.flowBox(img, n, x0+n.x, y0+n.y)
 		}
 	}
+	for _, n := range f.nodes {
+		if at := r.notes[n.key]; at > 0 && !n.dummy {
+			dx, dy := n.w/2-4, n.h/2
+			if n.shape == shapeDiamond { // on its edge, halfway
+				dx, dy = n.w/4, n.h/4
+			}
+			r.badge(img, at, x0+n.x+dx, y0+n.y-dy)
+		}
+	}
 	for _, t := range tags {
 		pill(t.s, t.x, t.y, t.at, t.back)
 	}
@@ -1036,8 +1045,14 @@ func (n *flowNode) outline(cx, cy, in float64) [][2]float64 {
 // selectedStep puts a ring around a step, and what enter does under it.
 func (r *renderer) selectedStep(img *image.RGBA, n *flowNode, cx, cy float64) {
 	r.fillRing(img, n.outline(cx, cy, -4.5), n.outline(cx, cy, -2.7), r.pal.accent)
-	if n.hint != "" && !r.peek {
-		r.hint(img, n.hint, cx, cy+n.h/2+4)
+	if say := n.hint; say != "" && !r.peek && r.edit == nil {
+		if r.waits {
+			say = "c: comment"
+			if len(n.tasks) > 0 {
+				say += ", enter: todo"
+			}
+		}
+		r.hint(img, say, cx, cy+n.h/2+4)
 	}
 }
 

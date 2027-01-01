@@ -44,6 +44,7 @@ type Item struct {
 	file    changedFile
 	blocks  []block // the plan's
 	tall    float64 // and how tall they are
+	key     string  // what a note is about
 }
 
 // extra is how much taller than a one-line task the item's row is, in points.

@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +21,7 @@ import (
 type viewOptions struct {
 	scale float64 // device pixels per point; 0 picks from the cell size
 	name  bool    // keep the pane named after the plan
+	agent string  // the agent's pane, for the user's notes
 }
 
 type winSize struct{ rows, cols, xpix, ypix int }
@@ -184,6 +184,15 @@ func activeID(l *List) int {
 	return 0
 }
 
+// sendNews is how sending the notes is going.
+type sendNews struct {
+	said    string
+	done    bool
+	err     error
+	version string
+	d       decision
+}
+
 func runView(name string, opt viewOptions) error {
 	fonts, err := loadFonts()
 	if err != nil {
@@ -332,10 +341,33 @@ func runView(name string, opt viewOptions) error {
 		filesC     = make(chan []changedFile)
 		leafDone   = make(chan error, 1)
 
+		// The user's notes on the plan, the one being written, and the bar
+		// with the buttons that send them.
+		rv        = loadReview(name)
+		edit      *noteEdit
+		rvStamp   int
+		waits     bool
+		picked    bool   // S was pressed: a letter picks the button
+		sending   bool   // a message is on its way to the agent
+		said      string // what the bar says instead of the buttons
+		saidUntil time.Time
+		barWas    string // which bar showed last: find, review or none
+		sentC     = make(chan sendNews, 8)
+		typed     <-chan time.Time // draws what was typed in a burst
+
 		// "No matching items" fades in as the last rows fold away.
 		emptyA, emptyTo float64
 	)
 	go watchFiles(repoC, filesC)
+	// reviewing is what the review's bar shows now.
+	reviewing := func() (b reviewBar) {
+		if saidUntil.Before(time.Now()) && !sending {
+			said = ""
+		}
+		b = reviewBar{notes: len(rv.Notes), waits: waits, picked: picked, msg: said}
+		b.show = !find.open && list.Plan != "" && (waits || len(rv.Notes) > 0 || said != "")
+		return b
+	}
 	startAnim := func() {
 		if anim == nil {
 			anim = time.NewTicker(animFrame)
@@ -414,7 +446,7 @@ func runView(name string, opt viewOptions) error {
 		if st, err := os.Stat(list.Plan); err == nil {
 			stamp += fmt.Sprint(" ", st.ModTime().UnixNano())
 		}
-		stamp += fmt.Sprint(" ", filesStamp, foldsStamp, find.open)
+		stamp += fmt.Sprint(" ", filesStamp, foldsStamp, find.open, rvStamp)
 		ws := getWinSize(int(out.Fd()))
 		resized := ws != lastSize
 		changed := stamp != lastStamp || resized
@@ -441,10 +473,16 @@ func runView(name string, opt viewOptions) error {
 						repoC <- repo
 					}
 				}
-				if find.open {
+				if of := l.Plan + "\n" + paneName(l); rv.Plan != of {
+					rv, edit = review{Plan: of}, nil // another plan
+				}
+				waits = rv.waits(l)
+				if folds[waitingKey] = waits; find.open {
 					l = withExtras(l, allFiles, nil) // find looks everywhere
+					withNotes(l, rv, nil)
 				} else {
 					l = withExtras(l, allFiles, folds)
+					withNotes(l, rv, folds)
 				}
 				if t := paneName(l); opt.name && t != named {
 					named = t
@@ -454,6 +492,13 @@ func runView(name string, opt viewOptions) error {
 					sel = ""
 				}
 				peek = peek && strings.HasPrefix(sel, "step ")
+				if edit != nil && !slices.ContainsFunc(stops(l), func(s stop) bool { return s.key == edit.key }) {
+					// The agent took away what it's about: keep what was written.
+					rv.put(note{edit.key, edit.about, edit.field.text})
+					saveReview(name, rv)
+					edit = nil
+					rvStamp++
+				}
 				old, oldGeo := list, geo
 				wrap(l)
 				list = l
@@ -495,6 +540,12 @@ func runView(name string, opt viewOptions) error {
 		if find.open && ws.rows > 1 {
 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
 		}
+		rb := reviewing()
+		if rb.show && ws.rows > 6 {
+			barRows = max(2, int(math.Round(reviewBarPt*scale/float64(cellH))))
+		} else {
+			rb.show = false
+		}
 		rows := ws.rows - barRows
 		if rows != listRows {
 			changed, listRows = true, rows
@@ -502,6 +553,9 @@ func runView(name string, opt viewOptions) error {
 		widthPx, viewPx := cellW*ws.cols, cellH*rows
 		viewH = float64(viewPx) / scale
 		followTo, maxOff := followOffset(list, viewH)
+		if waits {
+			followTo = 0 // it's read from the top
+		}
 		maxOffset = maxOff
 		contentH := 0.0
 		if geo != nil {
@@ -564,7 +618,10 @@ func runView(name string, opt viewOptions) error {
 		offsetPx := int(math.Round(shown * scale))
 
 		newRenderer := func() *renderer {
-			r := &renderer{fonts: fonts, scale: scale, pal: pal, sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear}
+			r := &renderer{fonts: fonts, scale: scale, pal: pal, sel: sel, peek: peek, marks: find.spans(), geo: geo, geoH: contentH, clear: clear, edit: edit, waits: waits, notes: map[string]int{}}
+			for i, n := range rv.Notes {
+				r.notes[n.Key] = i + 1
+			}
 			if ring.alpha > 0 {
 				g := ring
 				r.ring = &g
@@ -702,6 +759,10 @@ func runView(name string, opt viewOptions) error {
 		rws, listH := layout(list)
 		measure.sel, measure.peek = sel, peek
 		over, carded := measure.openCard(list, float64(widthPx)/scale-marginRight, listH)
+		measure.edit = edit
+		if c, ok := measure.noteCard(list, float64(widthPx)/scale-marginRight, listH); ok {
+			over, carded = c, true
+		}
 		for i, rw := range rws {
 			d, ok := measure.rowDots(rw)
 			if geo != nil && len(geo) == len(rws) {
@@ -759,7 +820,35 @@ func runView(name string, opt viewOptions) error {
 				field = [3]int{}
 			}
 		}
+		now := "none"
+		if find.open {
+			now = "find"
+		} else if rb.show {
+			now = "review"
+			barKey = fmt.Sprint(rb, pal, ws, barRows)
+		}
+		if barWas == "find" && now == "review" {
+			fmt.Fprint(w, "\x1b[?2026h\x1b[?25l")
+			cursorAt = ""
+			clearField()
+			fmt.Fprint(w, park, "\x1b[?2026l")
+		}
+		if now != barWas {
+			lastFind, barWas = "", now
+		}
 		switch {
+		case rb.show && (force || changed || !bar.valid || barKey != lastFind):
+			r := &renderer{fonts: fonts, scale: scale, pal: pal, clear: clear}
+			next := sheet{id: imgID, height: cellH * barRows, valid: true}
+			imgID++
+			if err := kittyUpload(w, r.drawReviewBar(rb, widthPx, cellH*barRows), next.id); err == nil {
+				guarded(false, func() { kittyPlaceAt(w, rows+1, next.id, 0, widthPx, cellH*barRows, ws.cols, barRows) })
+				if bar.valid {
+					kittyDelete(w, bar.id)
+				}
+				bar = next
+			}
+		case rb.show:
 		case barRows > 0 && (force || changed || !bar.valid || barKey != lastFind):
 			r := &renderer{fonts: fonts, scale: scale, pal: pal, clear: clear}
 			barPx := cellH * barRows
@@ -1021,7 +1110,7 @@ func runView(name string, opt viewOptions) error {
 			draw(true)
 			return
 		}
-		findFrom, peek = shown, false
+		findFrom, peek, picked = shown, false, false
 		find = findState{open: true, input: true}
 		refold()
 		draw(true)
@@ -1049,6 +1138,132 @@ func runView(name string, opt viewOptions) error {
 			scrollTo(math.Max(0, top))
 		}
 	}
+	// say puts a message in the review's bar for a while.
+	say := func(s string, long time.Duration) {
+		said, saidUntil = s, time.Now().Add(long)
+		draw(false)
+	}
+	// showNote scrolls the note being written into view.
+	showNote := func() {
+		_, h := layout(list)
+		r := &renderer{fonts: fonts, scale: scale, edit: edit}
+		c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
+		if !ok {
+			return
+		}
+		if c.y1+14+fadePt > target+viewH {
+			scrollTo(c.y1 + 14 + fadePt - viewH)
+		}
+		if c.y0-fadePt < target {
+			scrollTo(math.Max(0, c.y0-fadePt))
+		}
+	}
+	// comment starts a note about a stop, or opens the one that's there.
+	comment := func(st stop) {
+		if !st.notable() || sending {
+			return
+		}
+		sel, peek = st.key, false
+		edit = &noteEdit{key: st.key, about: st.about()}
+		if i := rv.at(st.key); i >= 0 {
+			edit.field.text = rv.Notes[i].Text
+			edit.field.moveTo(len(edit.field.text), false)
+		}
+		scrollTo(target) // hold still instead of following the active item
+		geoGen++
+		showNote()
+		draw(false)
+	}
+	// endNote closes the note being written, and keeps it if save is set.
+	endNote := func(save bool) {
+		if edit == nil {
+			return
+		}
+		if save {
+			rv.put(note{edit.key, edit.about, edit.field.text})
+			if err := saveReview(name, rv); err != nil {
+				said, saidUntil = "Not saved: "+err.Error(), time.Now().Add(8*time.Second)
+			}
+			rvStamp++
+		}
+		edit = nil
+		geoGen++
+		draw(false)
+	}
+	commentSelected := func() {
+		for _, st := range stops(list) {
+			if st.key == sel || st.item != nil && st.item.kind == kindRemark && sel == "note "+st.item.key {
+				if st.item != nil && st.item.kind == kindRemark {
+					sel = st.item.key // what it's about, which may be folded away
+					for _, of := range stops(list) {
+						if of.key == sel {
+							comment(of)
+							return
+						}
+					}
+					say("Unfold what this note is about to change it", 5*time.Second)
+					return
+				}
+				comment(st)
+				return
+			}
+		}
+	}
+	// noteKey handles a key while writing a note.
+	noteKey := func(k keyPress) {
+		switch {
+		case k.is(keyEnter, 0):
+			endNote(true)
+			return
+		case k.is(keyEscape, 0) || k.is('c', modCtrl):
+			endNote(false)
+			return
+		}
+		res := edit.field.handle(k)
+		if res.copy != "" {
+			fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(res.copy)))
+		}
+		if res.handled {
+			geoGen++
+			if len(events) > 0 {
+				typed = time.After(15 * time.Millisecond)
+				return // more was typed already: draw it all at once
+			}
+			showNote()
+			draw(false)
+		}
+	}
+	// decide sends the agent what the user decided, with the notes. They go
+	// once the message is in: until then they're still here.
+	decide := func(d decision) {
+		if picked = false; sending {
+			return
+		}
+		if d != approve && len(rv.Notes) == 0 {
+			say("Comment on something first", 4*time.Second)
+			return
+		}
+		agent := agentBlock(opt.agent, name)
+		if agent == "" {
+			say("Can't tell which pane the agent is in", 8*time.Second)
+			return
+		}
+		first, notes := rv.message(d)
+		_ = writeState(sentPath(name), []byte(first+"\n"+notes+"\n"))
+		version := planVersion(list.Plan)
+		sending, said = true, "Sending"
+		go func() {
+			for told := false; asking(agent); time.Sleep(time.Second) {
+				if !told {
+					told = true
+					sentC <- sendNews{said: "Waiting: the agent has a question open"}
+				}
+			}
+			sentC <- sendNews{done: true, err: typeMessage(agent, first, notes), version: version, d: d}
+		}()
+		draw(false)
+	}
+
 	// pick selects a stop and brings it into view.
 	pick := func(st stop) {
 		sel = st.key
@@ -1115,6 +1330,11 @@ func runView(name string, opt viewOptions) error {
 			saveFolds(name, folds)
 			foldsStamp++
 			draw(false)
+		case st.block != nil:
+			comment(st)
+		case st.item.kind == kindRemark:
+			sel = st.key
+			commentSelected()
 		case leafOpen:
 		case st.item.kind == kindFile:
 			leafOpen = true
@@ -1140,10 +1360,38 @@ func runView(name string, opt viewOptions) error {
 	}
 	// clicked acts on the row under a click.
 	clicked := func(col, row int) {
-		if geo != nil || row > listRows {
+		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+		if b := reviewing(); b.show && row > listRows {
+			endNote(true)
+			b = reviewing()
+			r := &renderer{fonts: fonts, scale: scale}
+			for _, bt := range r.buttons(b, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight+activeInset) {
+				if x >= bt.x0-2 && x <= bt.x1+2 {
+					decide(bt.d)
+					return
+				}
+			}
 			return
 		}
-		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+		if row > listRows {
+			return
+		}
+		if geo != nil && !find.open { // still unfolding: skip to the end of it
+			geo = nil
+			geoGen++
+		}
+		if geo != nil {
+			return
+		}
+		if edit != nil { // a click elsewhere keeps what's written
+			r := &renderer{fonts: fonts, scale: scale, edit: edit}
+			_, h := layout(list)
+			c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
+			if y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale; ok && c.covers(x, y, 0) {
+				return
+			}
+			endNote(true)
+		}
 		y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
 		if c, ok := openCard(); ok && c.covers(x, y, 0) {
 			peekAt(false)
@@ -1159,8 +1407,24 @@ func runView(name string, opt viewOptions) error {
 				}
 			case st.kind == rowHeader:
 				half = itemPitch / 2
+			case st.block != nil:
+				half = st.half + 3
+			case st.item.kind == kindRemark:
+				if y > st.y-itemPitch/2 && y < st.y+itemPitch/2+st.extra {
+					act(st)
+					return
+				}
+				continue
 			}
 			if math.Abs(st.y-y) <= half {
+				if st.step != nil && waits && st.notable() {
+					comment(st)
+					return
+				}
+				if st.block != nil {
+					comment(st)
+					return
+				}
 				if st.step != nil {
 					open := st.step.opens() && (!peek || sel != st.key)
 					pick(st)
@@ -1290,6 +1554,24 @@ func runView(name string, opt viewOptions) error {
 			findKey(k)
 			return false
 		}
+		if edit != nil {
+			noteKey(k)
+			return false
+		}
+		if picked {
+			picked = false
+			switch {
+			case waits && k.is('a', 0):
+				decide(approve)
+			case waits && k.is('r', 0):
+				decide(change)
+			case !waits && k.is('s', 0):
+				decide(remark)
+			default:
+				draw(false)
+			}
+			return false
+		}
 		first := pending // of two keys, such as za
 		pending = 0
 		switch {
@@ -1342,11 +1624,11 @@ func runView(name string, opt viewOptions) error {
 			scrollBy(halfUp)
 		case k.is('g', 0), !find.open && (k.is('z', 0) || k.is(']', 0) || k.is('[', 0)):
 			pending = k.code
-		case !find.open && k.is(keyEnter, 0) && isPlanKey(strings.TrimPrefix(sel, "group ")) && list.Plan != "":
-			if plan := list.Plan; !leafOpen {
-				leafOpen = true
-				go func() { leafDone <- openLeaf(filepath.Dir(plan), "Plan", "open", plan) }()
-			}
+		case !find.open && k.is('c', 0):
+			commentSelected()
+		case (k.is('S', 0) || k.is('s', modShift)) && reviewing().show:
+			picked = said == ""
+			draw(false)
 		case !find.open && (k.is(keyEnter, 0) || k.is(' ', 0) && strings.HasPrefix(sel, "group ")):
 			actSelected()
 		case !find.open && strings.HasPrefix(sel, "step ") && (k.is('h', 0) || k.is(keyLeft, 0)):
@@ -1415,6 +1697,28 @@ func runView(name string, opt viewOptions) error {
 			draw(false)
 		case <-leafDone:
 			leafOpen = false
+		case <-typed:
+			typed = nil
+			showNote()
+			draw(false)
+		case n := <-sentC:
+			if !n.done {
+				said = n.said
+				draw(false)
+				break
+			}
+			sending = false
+			if n.err != nil {
+				say("Not sent: "+n.err.Error(), 10*time.Second)
+				break
+			}
+			rv.Notes = nil
+			if n.d != remark {
+				rv.Sent = n.version
+			}
+			_ = saveReview(name, rv)
+			rvStamp++
+			say(map[decision]string{approve: "Approved: sent to the agent", change: "Sent: the agent will change the plan", remark: "Sent to the agent"}[n.d], 6*time.Second)
 		case <-winch:
 			draw(true)
 		case ev, open := <-events:
@@ -1437,6 +1741,11 @@ func runView(name string, opt viewOptions) error {
 				if find.input {
 					find.edit.paste(ev.paste)
 					edited()
+				} else if edit != nil {
+					edit.field.paste(ev.paste)
+					geoGen++
+					showNote()
+					draw(false)
 				}
 			case ev.key.code != 0:
 				if handleKey(ev.key) {

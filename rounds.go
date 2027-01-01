@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -265,6 +266,10 @@ func loadFolds(name string) map[string]bool {
 	return out
 }
 
+// waitingKey is set while the plan is waiting for the user to review it: its
+// text starts open then. It isn't saved.
+const waitingKey = "\x00waiting"
+
 // isFolded says whether a group is folded. The changed files start that way,
 // and so do the plan's text and the steps' todos when there's a graph.
 func isFolded(folds map[string]bool, key string) bool {
@@ -274,10 +279,12 @@ func isFolded(folds map[string]bool, key string) bool {
 	if on, ok := folds[key]; ok {
 		return on
 	}
-	return key == "files" || key == planFoldedKey || strings.HasPrefix(key, stepTodoKey)
+	return key == "files" || key == planFoldedKey && !folds[waitingKey] || strings.HasPrefix(key, stepTodoKey)
 }
 
 func saveFolds(name string, folds map[string]bool) error {
+	folds = maps.Clone(folds)
+	delete(folds, waitingKey)
 	data, err := json.Marshal(folds)
 	if err != nil {
 		return err
@@ -292,6 +299,8 @@ func rowKey(rw row) string {
 		return "group " + rw.group.key
 	case rw.kind == rowItem && rw.item.kind == kindFile:
 		return "file " + rw.item.file.path
+	case rw.kind == rowItem && rw.item.kind == kindRemark:
+		return "note " + rw.item.key
 	}
 	return ""
 }

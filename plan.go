@@ -91,6 +91,8 @@ type block struct {
 	runs  []textRun
 	table [][][]textRun
 	flow  *flow
+	// Where it was last put: its top from the plan's, and its height.
+	top, tall float64
 }
 
 var inlineRE = regexp.MustCompile("\\*\\*(.+?)\\*\\*|`(.+?)`")
@@ -248,7 +250,8 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 	top := y
 	y += 4
 	body := r.gray(0.86)
-	for i, b := range blocks {
+	for i := range blocks {
+		b := &blocks[i]
 		if i > 0 {
 			y += 12
 			if b.kind == blockItem && blocks[i-1].kind == blockItem {
@@ -257,6 +260,14 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 			if b.kind == blockFlow || blocks[i-1].kind == blockFlow {
 				y += 8
 			}
+		}
+		b.top = y - top
+		key := ""
+		if b.kind != blockFlow && img != nil {
+			key = "text " + blockText(b)
+		}
+		if key != "" && key == r.sel {
+			r.fillRoundRect(img, x-activeInset, y-2, x+w+activeInset, y+b.tall+2, 5, r.gray(0.08))
 		}
 		switch b.kind {
 		case blockPara, blockHead:
@@ -284,6 +295,10 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 				q.drawFlow(img, f, (x+f.ox)/f.k, y/f.k)
 			}
 			y += f.h * f.k
+		}
+		b.tall = y - top - b.top
+		if n := r.notes[key]; n > 0 {
+			r.badge(img, n, x-indent/2, y-b.tall+bodyLine/2)
 		}
 	}
 	return y - top

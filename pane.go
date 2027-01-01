@@ -97,6 +97,9 @@ func showPane(name string, opt showOptions) error {
 	}
 	args = append(args, "--")
 	args = append(args, viewerCommand(self, name)...)
+	if b := os.Getenv("REX_BLOCK"); b != "" {
+		args = append(args, "--agent", b) // where the user's notes go
+	}
 	cmd := exec.Command("rex", args...)
 	cmd.Stderr = os.Stderr
 	outBytes, err := cmd.Output()

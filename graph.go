@@ -27,13 +27,14 @@ type Edge struct {
 type itemKind int
 
 const (
-	kindTask itemKind = iota
-	kindPass          // a round of a loop
-	kindFile          // a changed file
-	kindNote          // a line of explanation
-	kindBar           // a block for each round of a loop
-	kindGap           // a line across a card
-	kindPlan          // text and flowcharts
+	kindTask   itemKind = iota
+	kindPass            // a round of a loop
+	kindFile            // a changed file
+	kindNote            // a line of explanation
+	kindBar             // a block for each round of a loop
+	kindGap             // a line across a card
+	kindPlan            // text and flowcharts
+	kindRemark          // the user's note on the plan
 )
 
 const rowPad = -6.0 // rounds and files sit closer than tasks
@@ -345,6 +346,8 @@ type stop struct {
 	x, y float64 // its center; only steps have an x
 	half float64 // half of a step's height
 	mid  float64 // the middle of a step's chart
+	// A block of the plan's text.
+	block *block
 }
 
 // stops are what can be selected, from top to bottom and left to right.
@@ -357,8 +360,12 @@ func stops(l *List) (out []stop) {
 		if rw.kind != rowItem || rw.item.kind != kindPlan {
 			continue
 		}
-		for _, b := range rw.item.blocks {
+		for bi := range rw.item.blocks {
+			b := &rw.item.blocks[bi]
 			if b.kind != blockFlow {
+				if t := blockText(b); t != "" {
+					out = append(out, stop{row: rw, key: "text " + t, y: rw.center - itemPitch/2 + b.top + b.tall/2, half: b.tall / 2, block: b})
+				}
 				continue
 			}
 			f := b.flow

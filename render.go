@@ -111,6 +111,11 @@ type renderer struct {
 	sel  string // the selected stop's key
 	peek bool   // if it's a step, its todo is open
 	dots bool   // draw the working dots too, standing still
+	// The user's notes on the plan, by what they're about, and the one being
+	// written. waits is whether the plan is waiting for their decision.
+	notes map[string]int
+	edit  *noteEdit
+	waits bool
 	// clear leaves the background transparent, so the pane's own shows
 	// through. What's drawn on it is solid all the same.
 	clear bool
@@ -376,6 +381,9 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
 	if c, ok := r.openCard(l, right, contentH); ok {
 		r.drawCard(img, c, -offset)
 	}
+	if c, ok := r.noteCard(l, right, contentH); ok {
+		r.drawNote(img, c, -offset)
+	}
 	if g := r.ring; g != nil && g.alpha > 0 {
 		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
 	}
@@ -412,9 +420,6 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64) 
 			tx += indent
 		}
 		extras := *g
-		if isPlanKey(g.key) && rowKey(rw) == r.sel {
-			extras.note, extras.short = "enter: open the plan", "enter: open"
-		}
 		took := r.headerExtras(img, &extras, tx, right, cy)
 		q := *r
 		q.size = size
@@ -433,6 +438,8 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64) 
 			r.barRow(img, rw.item, left, right, cy)
 		case kindNote:
 			r.noteRow(img, rw.item, left, right, cy, r.marks[i])
+		case kindRemark:
+			r.remarkRow(img, rw.item, left, right, cy, r.marks[i])
 		case kindPlan:
 			r.drawPlan(img, rw.item.blocks, left, cy-itemPitch/2, right-left)
 		default:

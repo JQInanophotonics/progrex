@@ -49,6 +49,22 @@ progrex show
 - Only for a short list of tasks that never had a plan: `progrex set`, then
   `progrex show --no-plan`.
 
+## When the user reviews the plan first
+
+If the user wants to look at the plan before you start, link the plan, `set` the
+todo with every item pending (`- [ ]`), don't call `progrex step`, and run
+`progrex show`. Then say the plan is ready in the pane, and stop.
+
+The user comments on the plan's text and the graph in the pane, and clicks
+Approve or Request changes. Their decision arrives as a message that starts with
+"I reviewed the plan in progrex", with their notes.
+
+- Asked for changes: change the plan, link it again with `progrex plan`, and wait
+  for the next message.
+- Approved with notes: update the plan first, then start.
+- `progrex review` prints the last message again.
+- Notes can also arrive while you work. Act on them, and keep going.
+
 ## When the user types /progrex
 
 Open the pane on the work you're doing now: link its plan, bring the todo and the
@@ -197,14 +213,14 @@ everything changed in the repo, not only your edits.
 ## What the user can do in the pane
 
 Click a title to fold or unfold that section in place; the changed files start
-folded, and so do the plan's text and the parts of the todo when there's a graph.
+folded, and so do the plan's text (once it's approved or under way) and the parts of the todo when there's a graph.
+`c` comments on the selected step.
 Click a step of the graph to see its todo and its loop's rounds. Click a changed file to see its diff in leaf, and `q` there
 comes back. The keys are Neovim's: `]]` and `[[` go to the next and previous
 section, `j` / `k` also stop at each step, part and file, `h` / `l` go to the step
 beside, `za` / `zo` / `zc` / `zR` / `zM` fold,
-`gg` / `G` and `ctrl-d` / `ctrl-u` scroll, and `/` searches. `enter` on Plan opens
-the whole plan as a Markdown page in leaf, which is how the user reviews it with
-you; on a step it shows that step's todo, and the rounds of the loop it's in, on a card in the graph, until `enter`, `esc` or
+`gg` / `G` and `ctrl-d` / `ctrl-u` scroll, and `/` searches. `enter` on
+a step shows that step's todo, and the rounds of the loop it's in, on a card in the graph, until `enter`, `esc` or
 `q`, and moving to another step shows that one's; on a file it
 opens the diff, and on other titles it folds.
 Folding is the user's: it survives your updates, and there's no command for it.

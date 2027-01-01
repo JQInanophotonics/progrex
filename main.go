@@ -24,6 +24,7 @@ Showing the list
   show [--below] [--ratio PCT]               open the viewer beside your pane (30% by default, no focus change); idempotent.
                                              It needs a plan first, or --no-plan for a simple list of tasks
   hide                                       close the viewer pane
+  review                                     print the last notes the user sent from the pane
   view [--scale N]
                                              run the viewer in this terminal (/ finds, q quits)
   render -o FILE.png [--width PT] [--height PT] [--scale N] [--colors "TEXT BACKGROUND RED GREEN YELLOW BLUE"]
@@ -66,10 +67,13 @@ In the pane
   za           fold or unfold (zo opens, zc closes, zR opens all, zM closes all)
   gg G         the top or the bottom               ^d ^u  half a page down or up
   h l          the step to the left or right, in the graph
-  enter        on Plan, opens the whole plan in leaf; on a step, shows its todo (again, esc or q closes it);
+  c            comment on the selected step or text of the plan (enter saves, esc cancels)
+  S            send your notes: then a approves the plan, r asks for changes
+  enter        on a step, shows its todo (again, esc or q closes it);
                on a file, opens its diff; else folds
   /  n N       search, next, previous              q      close
-  A click on a title folds it, on a step shows its todo, and on a file opens its diff.
+  A click on a title folds it, on the plan's text comments on it, on a step shows its todo (or
+  comments on it, while the plan waits for your approval), and on a file opens its diff.
 
 Markdown checklist for set:
   # Group title
@@ -285,17 +289,26 @@ func run(args []string) error {
 		}
 		return showPane(name, showOptions{split: split, ratio: *ratio, label: paneName(l)})
 
+	case "review":
+		data, err := os.ReadFile(sentPath(name))
+		if err != nil {
+			return errors.New("the user hasn't sent any notes yet")
+		}
+		fmt.Print(string(data))
+		return nil
+
 	case "hide":
 		return hidePane(name)
 
 	case "view":
 		fs := flag.NewFlagSet("view", flag.ContinueOnError)
 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
+		agent := fs.String("agent", "", "the agent's pane, where the user's notes go")
 		namePane := fs.Bool("name-pane", false, "name the pane after the plan")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
-		return runView(name, viewOptions{scale: *scale, name: *namePane})
+		return runView(name, viewOptions{scale: *scale, name: *namePane, agent: *agent})
 
 	case "render":
 		fs := flag.NewFlagSet("render", flag.ContinueOnError)
@@ -318,7 +331,14 @@ func run(args []string) error {
 		if l.Repo != "" && l.Repo != "off" {
 			files, _ = changedFiles(l.Repo)
 		}
-		l = withExtras(l, files, loadFolds(name))
+		rv, folds := loadReview(name), loadFolds(name)
+		if rv.Plan != l.Plan+"\n"+paneName(l) {
+			rv = review{}
+		}
+		waits := rv.waits(l)
+		folds[waitingKey] = waits
+		l = withExtras(l, files, folds)
+		withNotes(l, rv, folds)
 		fonts, err := loadFonts()
 		if err != nil {
 			return err
@@ -330,7 +350,10 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		r := &renderer{fonts: fonts, scale: *scale, pal: th.palette(), dots: true}
+		r := &renderer{fonts: fonts, scale: *scale, pal: th.palette(), dots: true, waits: waits, notes: map[string]int{}}
+		for i, n := range rv.Notes {
+			r.notes[n.Key] = i + 1
+		}
 		r.wrapList(l, float64(int(*width**scale))/(*scale)-marginRight) // before measuring its height
 		h := *height
 		if h == 0 {
@@ -340,6 +363,9 @@ func run(args []string) error {
 			}
 		}
 		off, _ := followOffset(l, h)
+		if waits {
+			off = 0
+		}
 		img := r.Render(l, int(*width**scale), int(h**scale), off)
 		f, err := os.Create(*out)
 		if err != nil {
