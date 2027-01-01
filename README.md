@@ -38,9 +38,10 @@ and the empty blocks are the rounds left.
 
 ### Review the plan before the work starts
 
-Until the first step starts, the pane asks for your approval. Drag over
-some words of the plan, or double-click one, and type a note about them. A single
-click takes the whole paragraph or table. Click a step of the graph to see its
+Until the first step starts, the pane asks for your approval. Click a
+word of the plan, or drag over several, and type a note about them. Clicking a
+second word before you type takes everything between the two, and clicking beside
+the text takes the whole paragraph or table. Click a step of the graph to see its
 title and its todo, and write your comment under them. Then click
 **Approve** or **Request changes**: all your notes go to the agent in one
 message, as if you had typed it. If the agent is asking you something, the

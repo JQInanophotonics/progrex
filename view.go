@@ -186,14 +186,13 @@ func activeID(l *List) int {
 
 // wordDrag is where the button went down in the plan's text.
 type wordDrag struct {
-	block  string // the block's key
-	word   int    // the word of it, or -1 when it's somewhere else
-	on     bool   // right on the word, not only near it
-	moved  bool   // it's selecting words
-	double bool   // it's the second click there
-	col    int
-	row    int
-	at     time.Time
+	block string // the block's key
+	word  int    // the word of it, or -1 when it's somewhere else
+	on    bool   // right on the word, not only near it
+	moved bool   // it's selecting words
+	more  bool   // it adds to what's selected
+	col   int
+	row   int
 }
 
 // sendNews is how sending the notes is going.
@@ -1396,21 +1395,46 @@ func runView(name string, opt viewOptions) error {
 		}
 		return st, 0, 0, false
 	}
-	// mouse follows the button over the plan's text: dragging selects words,
-	// and letting go starts a note on them. So does a double click on a word.
-	// It says whether the event was for that.
+	// selectTo selects from the word the button went down on to the one at a cell.
+	selectTo := func(col, row int) {
+		st, ok := findStop(stops(list), drag.block)
+		if !ok {
+			return
+		}
+		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+		y := shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
+		to, _ := st.wordAt(x, y)
+		if key := wordsKey(drag.block, drag.word, to); key != sel {
+			sel, peek = key, false
+			geoGen++
+			if len(events) > 0 {
+				typed = time.After(15 * time.Millisecond)
+			} else {
+				draw(false)
+			}
+		}
+	}
+	// mouse follows the button over the plan's text: a click takes a word,
+	// dragging takes more of them, and so does a click on another word before
+	// anything is written. Letting go starts a note on them. It says whether
+	// the event was for that.
 	mouse := func(ev termEvent) bool {
 		switch {
 		case ev.mouse == mouseDown:
-			again := drag.word >= 0 && !drag.moved && time.Since(drag.at) < 450*time.Millisecond && drag.row == ev.row && max(drag.col-ev.col, ev.col-drag.col) <= 1
-			if again {
-				drag.double = true
+			drag = wordDrag{word: -1}
+			st, x, y, ok := textAt(ev.col, ev.row)
+			if !ok || sending {
 				return true
 			}
-			drag = wordDrag{word: -1}
-			if st, x, y, ok := textAt(ev.col, ev.row); ok && !sending {
-				at, on := st.wordAt(x, y)
-				drag = wordDrag{block: st.key, word: at, on: on, col: ev.col, row: ev.row, at: time.Now()}
+			at, on := st.wordAt(x, y)
+			drag = wordDrag{block: st.key, word: at, on: on, col: ev.col, row: ev.row}
+			if edit != nil && on && strings.TrimSpace(edit.field.text) == "" {
+				if of, a, b, ok := splitPart(edit.key); ok && of == st.key && (at < a || at > b) {
+					drag.more, drag.word = true, a
+					if at < a {
+						drag.word = b
+					}
+				}
 			}
 			return true
 		case ev.mouse == mouseDrag:
@@ -1420,30 +1444,30 @@ func runView(name string, opt viewOptions) error {
 			if !drag.moved {
 				endNote(true)
 				scrollTo(target) // hold still
-				drag.moved, peek = true, false
+				drag.moved = true
 			}
-			st, ok := findStop(stops(list), drag.block)
-			if !ok {
-				return true
-			}
-			x := (float64(ev.col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
-			y := shown + (float64(ev.row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
-			to, _ := st.wordAt(x, y)
-			if key := wordsKey(drag.block, drag.word, to); key != sel {
-				sel = key
-				geoGen++
-				if len(events) > 0 {
-					typed = time.After(15 * time.Millisecond)
-				} else {
-					draw(false)
+			selectTo(ev.col, ev.row)
+			return true
+		case drag.word >= 0 && (ev.click || ev.mouse == mouseUp):
+			d := drag
+			if moved := d.moved || ev.col != d.col || ev.row != d.row; !moved && !d.on {
+				drag = wordDrag{word: -1}
+				return false // beside the words: all of them
+			} else if !moved && !d.more {
+				for _, n := range rv.Notes { // a note on this word opens
+					if of, a, b, ok := splitPart(n.Key); ok && of == d.block && a <= d.word && d.word <= b {
+						was := edit != nil && edit.key == n.Key
+						endNote(true)
+						drag = wordDrag{word: -1}
+						if sel = n.Key; !was {
+							commentSelected()
+						}
+						return true
+					}
 				}
 			}
-			return true
-		case drag.word >= 0 && (drag.moved || drag.double && drag.on):
-			if !drag.moved {
-				endNote(true)
-				sel = wordsKey(drag.block, drag.word, drag.word)
-			}
+			endNote(true)
+			selectTo(ev.col, ev.row)
 			drag = wordDrag{word: -1}
 			commentSelected()
 			return true
@@ -1519,14 +1543,6 @@ func runView(name string, opt viewOptions) error {
 					return
 				}
 				if st.block != nil {
-					if at, on := st.wordAt(x, y); on { // a note on this word opens
-						for _, n := range rv.Notes {
-							if of, a, b, ok := splitPart(n.Key); ok && of == st.key && a <= at && at <= b {
-								st, _ = findStop(stops(list), n.Key)
-								break
-							}
-						}
-					}
 					comment(st)
 					return
 				}

@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// Selecting words in the plan's text, by dragging over them or with a double
-// click, to comment on only those.
+// Selecting words in the plan's text, with a click or by dragging over
+// them, to comment on only those.
 
 // planWord is a word of a block: where it is, from the block's top left corner
 // (y is its line's center), and whether a space follows it.
