@@ -81,7 +81,7 @@ func TestChangedFiles(t *testing.T) {
 func TestClickDecodes(t *testing.T) {
 	var got []termEvent
 	(&keyDecoder{}).feed([]byte("\x1b[<0;12;7M\x1b[<0;12;7m\x1b[<64;1;1M"), func(e termEvent) { got = append(got, e) })
-	if len(got) != 2 || !got[0].click || got[0].col != 12 || got[0].row != 7 || got[1].scroll != wheelUp {
+	if len(got) != 3 || got[0].mouse != mouseDown || !got[1].click || got[1].col != 12 || got[1].row != 7 || got[2].scroll != wheelUp {
 		t.Errorf("events = %+v", got)
 	}
 }

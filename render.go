@@ -116,6 +116,9 @@ type renderer struct {
 	notes map[string]int
 	edit  *noteEdit
 	waits bool
+	rec   *[]planWord // where the words of the block being measured go
+	lit   []wordRange // the ones to highlight in the block being drawn
+	nth   int         // the word it's at
 	// clear leaves the background transparent, so the pane's own shows
 	// through. What's drawn on it is solid all the same.
 	clear bool
@@ -381,7 +384,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
 	if c, ok := r.openCard(l, right, contentH); ok {
 		r.drawCard(img, c, -offset)
 	}
-	if c, ok := r.noteCard(l, right, contentH); ok {
+	if c, ok := r.noteCard(l, right, contentH); ok && !c.step {
 		r.drawNote(img, c, -offset)
 	}
 	if g := r.ring; g != nil && g.alpha > 0 {

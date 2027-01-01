@@ -184,6 +184,18 @@ func activeID(l *List) int {
 	return 0
 }
 
+// wordDrag is where the button went down in the plan's text.
+type wordDrag struct {
+	block  string // the block's key
+	word   int    // the word of it, or -1 when it's somewhere else
+	on     bool   // right on the word, not only near it
+	moved  bool   // it's selecting words
+	double bool   // it's the second click there
+	col    int
+	row    int
+	at     time.Time
+}
+
 // sendNews is how sending the notes is going.
 type sendNews struct {
 	said    string
@@ -215,10 +227,10 @@ func runView(name string, opt viewOptions) error {
 	// mouse reports in SGR form (1000, 1006) so the wheel scrolls the list,
 	// bracketed paste (2004), and the kitty keyboard protocol's disambiguate
 	// flag (> 1 u) so Command and Option keys reach the find field.
-	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2031h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[>1u")
+	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2031h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[>1u")
 	w.Flush()
 	defer func() {
-		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?2031l\x1b[?25h\x1b[?1049l")
+		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?2031l\x1b[?25h\x1b[?1049l")
 		w.Flush()
 	}()
 
@@ -354,6 +366,7 @@ func runView(name string, opt viewOptions) error {
 		barWas    string // which bar showed last: find, review or none
 		sentC     = make(chan sendNews, 8)
 		typed     <-chan time.Time // draws what was typed in a burst
+		drag      = wordDrag{word: -1}
 
 		// "No matching items" fades in as the last rows fold away.
 		emptyA, emptyTo float64
@@ -488,11 +501,11 @@ func runView(name string, opt viewOptions) error {
 					named = t
 					go namePane(os.Getenv("REX_BLOCK"), t)
 				}
-				if !slices.ContainsFunc(stops(l), func(s stop) bool { return s.key == sel }) {
+				if _, ok := findStop(stops(l), sel); !ok {
 					sel = ""
 				}
 				peek = peek && strings.HasPrefix(sel, "step ")
-				if edit != nil && !slices.ContainsFunc(stops(l), func(s stop) bool { return s.key == edit.key }) {
+				if edit != nil && !hasStop(stops(l), edit.key) {
 					// The agent took away what it's about: keep what was written.
 					rv.put(note{edit.key, edit.about, edit.field.text})
 					saveReview(name, rv)
@@ -1191,15 +1204,19 @@ func runView(name string, opt viewOptions) error {
 		draw(false)
 	}
 	commentSelected := func() {
+		if _, _, _, part := splitPart(sel); part {
+			if st, ok := findStop(stops(list), sel); ok {
+				comment(st)
+			}
+			return
+		}
 		for _, st := range stops(list) {
 			if st.key == sel || st.item != nil && st.item.kind == kindRemark && sel == "note "+st.item.key {
 				if st.item != nil && st.item.kind == kindRemark {
 					sel = st.item.key // what it's about, which may be folded away
-					for _, of := range stops(list) {
-						if of.key == sel {
-							comment(of)
-							return
-						}
+					if of, ok := findStop(stops(list), sel); ok {
+						comment(of)
+						return
 					}
 					say("Unfold what this note is about to change it", 5*time.Second)
 					return
@@ -1358,6 +1375,81 @@ func runView(name string, opt viewOptions) error {
 			act(st)
 		}
 	}
+	// textAt is the block of the plan's text at a cell, and where in it that is.
+	textAt := func(col, row int) (st stop, x, y float64, ok bool) {
+		if row > listRows || geo != nil && find.open {
+			return st, 0, 0, false
+		}
+		x = (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+		y = shown + (float64(row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
+		if edit != nil {
+			r := &renderer{fonts: fonts, scale: scale, edit: edit}
+			_, h := layout(list)
+			if c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h); ok && c.covers(x, y, 0) {
+				return st, 0, 0, false
+			}
+		}
+		for _, st := range stops(list) {
+			if st.block != nil && math.Abs(st.y-y) <= st.half+3 {
+				return st, x, y, true
+			}
+		}
+		return st, 0, 0, false
+	}
+	// mouse follows the button over the plan's text: dragging selects words,
+	// and letting go starts a note on them. So does a double click on a word.
+	// It says whether the event was for that.
+	mouse := func(ev termEvent) bool {
+		switch {
+		case ev.mouse == mouseDown:
+			again := drag.word >= 0 && !drag.moved && time.Since(drag.at) < 450*time.Millisecond && drag.row == ev.row && max(drag.col-ev.col, ev.col-drag.col) <= 1
+			if again {
+				drag.double = true
+				return true
+			}
+			drag = wordDrag{word: -1}
+			if st, x, y, ok := textAt(ev.col, ev.row); ok && !sending {
+				at, on := st.wordAt(x, y)
+				drag = wordDrag{block: st.key, word: at, on: on, col: ev.col, row: ev.row, at: time.Now()}
+			}
+			return true
+		case ev.mouse == mouseDrag:
+			if drag.word < 0 || !drag.moved && ev.col == drag.col && ev.row == drag.row {
+				return true
+			}
+			if !drag.moved {
+				endNote(true)
+				scrollTo(target) // hold still
+				drag.moved, peek = true, false
+			}
+			st, ok := findStop(stops(list), drag.block)
+			if !ok {
+				return true
+			}
+			x := (float64(ev.col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
+			y := shown + (float64(ev.row)-0.5)*float64(lastSize.ypix/lastSize.rows)/scale
+			to, _ := st.wordAt(x, y)
+			if key := wordsKey(drag.block, drag.word, to); key != sel {
+				sel = key
+				geoGen++
+				if len(events) > 0 {
+					typed = time.After(15 * time.Millisecond)
+				} else {
+					draw(false)
+				}
+			}
+			return true
+		case drag.word >= 0 && (drag.moved || drag.double && drag.on):
+			if !drag.moved {
+				endNote(true)
+				sel = wordsKey(drag.block, drag.word, drag.word)
+			}
+			drag = wordDrag{word: -1}
+			commentSelected()
+			return true
+		}
+		return ev.mouse != mouseNone
+	}
 	// clicked acts on the row under a click.
 	clicked := func(col, row int) {
 		x := (float64(col) - 0.5) * float64(lastSize.xpix/lastSize.cols) / scale
@@ -1383,7 +1475,9 @@ func runView(name string, opt viewOptions) error {
 		if geo != nil {
 			return
 		}
+		was := ""
 		if edit != nil { // a click elsewhere keeps what's written
+			was = edit.key
 			r := &renderer{fonts: fonts, scale: scale, edit: edit}
 			_, h := layout(list)
 			c, ok := r.noteCard(list, float64(lastSize.xpix/lastSize.cols*lastSize.cols)/scale-marginRight, h)
@@ -1417,11 +1511,22 @@ func runView(name string, opt viewOptions) error {
 				continue
 			}
 			if math.Abs(st.y-y) <= half {
-				if st.step != nil && waits && st.notable() {
+				if was != "" && was == st.key { // a second click only closes it
+					return
+				}
+				if st.step != nil && st.notable() && !sending {
 					comment(st)
 					return
 				}
 				if st.block != nil {
+					if at, on := st.wordAt(x, y); on { // a note on this word opens
+						for _, n := range rv.Notes {
+							if of, a, b, ok := splitPart(n.Key); ok && of == st.key && a <= at && at <= b {
+								st, _ = findStop(stops(list), n.Key)
+								break
+							}
+						}
+					}
 					comment(st)
 					return
 				}
@@ -1733,6 +1838,7 @@ func runView(name string, opt viewOptions) error {
 				if colors.apply(ev.osc) && repaint == nil && colors.palette() != pal {
 					repaint = time.After(colorSettle)
 				}
+			case mouse(ev):
 			case ev.click:
 				clicked(ev.col, ev.row)
 			case ev.scroll != scrollNone:

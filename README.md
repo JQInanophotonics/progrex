@@ -38,15 +38,17 @@ and the empty blocks are the rounds left.
 
 ### Review the plan before the work starts
 
-Until the first step starts, the pane asks for your approval. Click a paragraph, a
-list, a table or a box of the graph, and type a note about it. Then click
+Until the first step starts, the pane asks for your approval. Drag over
+some words of the plan, or double-click one, and type a note about them. A single
+click takes the whole paragraph or table. Click a step of the graph to see its
+title and its todo, and write your comment under them. Then click
 **Approve** or **Request changes**: all your notes go to the agent in one
 message, as if you had typed it. If the agent is asking you something, the
 message waits until you have answered. Send before you start typing in the
 agent's own prompt, because the message goes in after what is already there.
 
 When the agent changes the plan, the pane asks again. Once the work is under way,
-select a step and press `c` to comment on it, and click **Send notes**.
+click a step to comment on it, and then click **Send notes**.
 
 A section appears only when there is something in it, and you can fold any of
 them. The pane is named after the plan.
@@ -122,7 +124,7 @@ Click the pane first, or move to it. The keys are Neovim's.
 | `f` | follow the running item again |
 | `q` | close the step's todo, or else the pane |
 
-You can also click a section to fold it, a step to see its todo, and a file to
+You can also click a section to fold it, a step to see its todo and comment on it, and a file to
 open its diff. `q` in the diff brings you back.
 
 ## How the agent drives it

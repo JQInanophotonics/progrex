@@ -229,6 +229,9 @@ func (s stop) about() string {
 		if s.block.kind == blockTable {
 			kind = "Table"
 		}
+		if s.quote != "" {
+			return fmt.Sprintf("%q, in the %s %q", s.quote, strings.ToLower(kind), string(t))
+		}
 		return fmt.Sprintf("%s %q", kind, string(t))
 	}
 	return ""
@@ -290,7 +293,7 @@ type noteEdit struct {
 	field      textField
 }
 
-const noteEmpty = "Your note"
+const noteEmpty = "Write a comment"
 
 // noteCard is where the note being written goes: under what it's about, or
 // over it when that's past the end of the list.
@@ -298,17 +301,18 @@ func (r *renderer) noteCard(l *List, right, height float64) (c card, ok bool) {
 	if r.edit == nil {
 		return c, false
 	}
-	all := stops(l)
-	i := slices.IndexFunc(all, func(s stop) bool { return s.key == r.edit.key })
-	if i < 0 {
+	st, ok := findStop(stops(l), r.edit.key)
+	if !ok {
 		return c, false
 	}
-	st := all[i]
+	if st.step != nil { // in its card, under its todo
+		return r.openCard(l, right, height)
+	}
 	w := math.Min(right-marginLeft, 360)
 	lines := r.wrapText(r.edit.field.text, w-2*cardPad-4, false)
 	tall := 2*cardPad + float64(len(lines))*lineH + 4
 	x := st.x
-	if st.step == nil {
+	if st.quote == "" {
 		x = marginLeft + indent + w/2
 	}
 	c.x0 = math.Max(marginLeft, math.Min(x-w/2, right-w))
@@ -327,10 +331,29 @@ func (r *renderer) drawNote(img *image.RGBA, c card, dy float64) {
 	fill.A = 255
 	r.fillRoundRect(img, c.x0, c.y0+dy, c.x1, c.y1+dy, 9, fill)
 	r.fillRing(img, roundRect(c.x0, c.y0+dy, c.x1, c.y1+dy, 9), roundRect(c.x0+1.8, c.y0+dy+1.8, c.x1-1.8, c.y1+dy-1.8, 7.2), r.pal.accent)
+	r.noteText(img, c.x0+cardPad, c.x1-cardPad, c.y0+dy+cardPad)
+	r.hint(img, "enter: save, esc: cancel", (c.x0+c.x1)/2, c.y1+dy+2)
+}
+
+const fieldPad = 8.0
+
+// fieldTall is how tall the field for a note is in a step's card.
+func (r *renderer) fieldTall(w float64) float64 {
+	return 2*fieldPad + float64(len(r.wrapText(r.edit.field.text, w-2*fieldPad-4, false)))*lineH
+}
+
+// drawField draws that field from x0 to x1, with its top at y.
+func (r *renderer) drawField(img *image.RGBA, x0, x1, y float64) {
+	r.fillRoundRect(img, x0, y, x1, y+r.fieldTall(x1-x0), 6, r.gray(0.07))
+	r.noteText(img, x0+fieldPad, x1-fieldPad, y+fieldPad+1)
+}
+
+// noteText draws the note being written, with its cursor.
+func (r *renderer) noteText(img *image.RGBA, x0, x1, y0 float64) {
 	f := &r.edit.field
-	x, y := c.x0+cardPad, c.y0+dy+cardPad+lineH/2-2
+	x, y := x0, y0+lineH/2-2
 	text := strings.ReplaceAll(f.text, "\t", " ")
-	starts := r.wrapText(text, c.x1-c.x0-2*cardPad-4, false)
+	starts := r.wrapText(text, x1-x0-4, false)
 	a, b := f.sel()
 	face, track := r.fonts.face(false, r.px()), tracking*r.px()
 	wide := func(s string) float64 { return r.measure(face, s, track) / r.scale }
@@ -352,7 +375,6 @@ func (r *renderer) drawNote(img *image.RGBA, c card, dy float64) {
 			r.fillRect(img, cx, ly-8.5, cx+1.5, ly+8.5, r.pal.ink())
 		}
 	}
-	r.hint(img, "enter: save, esc: cancel", (c.x0+c.x1)/2, c.y1+dy+2)
 }
 
 // --- the buttons ------------------------------------------------------------
@@ -421,7 +443,7 @@ func (r *renderer) drawReviewBar(b reviewBar, widthPx, heightPx int) *image.RGBA
 		r.fillRoundRect(img, bt.x0, cy-13, bt.x1, cy+13, 7, fill)
 		r.str(img, bt.label, bt.x0+12, cy+4.6, 13, weightBold, text)
 	}
-	say := "Click to comment"
+	say := "Click or drag to comment"
 	switch {
 	case b.notes == 1:
 		say = "1 note"

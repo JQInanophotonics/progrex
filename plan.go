@@ -93,6 +93,7 @@ type block struct {
 	flow  *flow
 	// Where it was last put: its top from the plan's, and its height.
 	top, tall float64
+	words     []planWord
 }
 
 var inlineRE = regexp.MustCompile("\\*\\*(.+?)\\*\\*|`(.+?)`")
@@ -230,8 +231,13 @@ func (r *renderer) flowText(img *image.RGBA, runs []textRun, x, y, maxW, size fl
 			if cx == 0 && bare == "" {
 				continue
 			}
+			ly := y + float64(n-1)*bodyLine
+			if bare != "" {
+				r.word(img, bare, x+cx, x+cx+r.widthAt(w, sz, ru.w), ly, r.widthAt(bare, sz, ru.w))
+			} else if r.rec != nil && len(*r.rec) > 0 {
+				(*r.rec)[len(*r.rec)-1].space = true
+			}
 			if img != nil {
-				ly := y + float64(n-1)*bodyLine
 				if ru.w == weightMono {
 					c = mix(r.pal.accent, r.pal.text, 0.25)
 				}
@@ -262,9 +268,14 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 			}
 		}
 		b.top = y - top
+		if img == nil {
+			b.words = nil
+			r.rec = &b.words
+		}
 		key := ""
 		if b.kind != blockFlow && img != nil {
 			key = "text " + blockText(b)
+			r.lit, r.nth = r.litWords(key), 0
 		}
 		if key != "" && key == r.sel {
 			r.fillRoundRect(img, x-activeInset, y-2, x+w+activeInset, y+b.tall+2, 5, r.gray(0.08))
@@ -297,6 +308,15 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 			y += f.h * f.k
 		}
 		b.tall = y - top - b.top
+		if r.rec = nil; img == nil {
+			for i := range b.words {
+				b.words[i].x0 -= x
+				b.words[i].x1 -= x
+				b.words[i].y -= top + b.top
+			}
+		} else if key != "" {
+			r.partBadges(img, b, key, x, top+b.top)
+		}
 		if n := r.notes[key]; n > 0 {
 			r.badge(img, n, x-indent/2, y-b.tall+bodyLine/2)
 		}
@@ -341,14 +361,17 @@ func (r *renderer) planTable(img *image.RGBA, rows [][][]textRun, x, y, w float6
 	}
 	y0 := y
 	var lines []float64
+	rec := r.rec
 	for i, row := range rows {
 		n := 1
+		r.rec = nil // only to count the lines
 		for c, cell := range row {
 			n = max(n, r.flowText(nil, cell, 0, 0, want[c]-2*padX, size, body))
 		}
+		r.rec = rec
 		h := float64(n)*bodyLine + 2*padY
-		if img != nil {
-			if i == 0 {
+		if img != nil || rec != nil {
+			if i == 0 && img != nil {
 				r.fillRoundRect(img, x, y, x+total, y+h, 6, r.gray(0.055))
 			}
 			cx := x
@@ -358,6 +381,9 @@ func (r *renderer) planTable(img *image.RGBA, rows [][][]textRun, x, y, w float6
 					col = r.gray(0.6)
 				}
 				r.flowText(img, cell, cx+padX, y+padY+bodyLine/2, want[c]-2*padX, size, col)
+				if rec != nil && len(*rec) > 0 {
+					(*rec)[len(*rec)-1].space = true
+				}
 				cx += want[c]
 			}
 		}

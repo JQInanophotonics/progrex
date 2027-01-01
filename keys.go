@@ -60,9 +60,20 @@ type termEvent struct {
 	scheme bool
 	scroll scrollKind
 	click  bool // the left button was clicked on cell (col, row), from 1
+	mouse  mouseKind
 	col    int
 	row    int
 }
+
+// mouseKind is what else the left button did on cell (col, row).
+type mouseKind int
+
+const (
+	mouseNone mouseKind = iota
+	mouseDown
+	mouseDrag
+	mouseUp // in another row than it went down in
+)
 
 type scrollKind int
 
@@ -261,11 +272,16 @@ func (d *keyDecoder) csi(seq string, emit func(termEvent)) {
 			// A click counts when the button comes up: Rex focuses the pane
 			// it went down in, which would take the focus back from leaf.
 			var btn, col, row int
-			if n, _ := fmt.Sscanf(params, "<%d;%d;%d", &btn, &col, &row); n == 3 && btn == 0 {
+			if n, _ := fmt.Sscanf(params, "<%d;%d;%d", &btn, &col, &row); n == 3 && btn == 32 && final == 'M' {
+				emit(termEvent{mouse: mouseDrag, col: col, row: row})
+			} else if n == 3 && btn == 0 {
 				if final == 'M' {
 					d.downRow = row
+					emit(termEvent{mouse: mouseDown, col: col, row: row})
 				} else if row == d.downRow {
 					emit(termEvent{click: true, col: col, row: row})
+				} else {
+					emit(termEvent{mouse: mouseUp, col: col, row: row})
 				}
 			}
 		}

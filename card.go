@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strings"
 )
 
 // A step's todo, or a loop's rounds, opens as a card at the step, over the graph, so that looking
@@ -12,6 +13,9 @@ type card struct {
 	x0, y0, x1, y1 float64
 	items          []Item
 	rows           []float64 // each item's first center line
+	title          []string  // what the step says
+	step, notable  bool
+	field          float64 // the top of the note being written, or 0
 }
 
 const (
@@ -26,15 +30,19 @@ func (n *flowNode) opens() bool { return n.hint != "" }
 // openCard is the card of the selected step, in points from the top of the
 // list, whose rows end at right and which is height tall.
 func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
-	if !r.peek {
+	key := r.sel
+	if r.edit != nil {
+		key = r.edit.key
+	} else if !r.peek {
 		return c, false
 	}
 	all := stops(l)
-	i := slices.IndexFunc(all, func(s stop) bool { return s.key == r.sel })
+	i := slices.IndexFunc(all, func(s stop) bool { return s.key == key })
 	if i < 0 || all[i].step == nil || !all[i].step.opens() {
 		return c, false
 	}
 	st := all[i]
+	c.step, c.notable = true, st.notable()
 	c.items = slices.Clone(st.step.tasks)
 	if len(c.items) == 0 && len(st.step.rounds) == 0 {
 		c.items = []Item{{Text: "No todo for this step", kind: kindNote}}
@@ -44,7 +52,24 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 	}
 	c.items = append(c.items, st.step.rounds...)
 	most, w := right-marginLeft-2*cardPad, 120.0
+	if r.edit != nil {
+		w = math.Min(most, 300)
+	}
+	title := st.step.text
+	if title == "" {
+		title = "Loop"
+	}
 	tall := cardPad - 2
+	starts := r.wrapText(title, most, true)
+	for i, from := range starts {
+		to := len(title)
+		if i+1 < len(starts) {
+			to = starts[i+1]
+		}
+		c.title = append(c.title, strings.TrimSpace(title[from:to]))
+		w = math.Max(w, r.textWidth(c.title[i], true, 0))
+	}
+	tall += float64(len(starts))*lineH + 6
 	for i := range c.items {
 		it := &c.items[i]
 		it.lines = nil
@@ -75,8 +100,12 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 		c.rows = append(c.rows, tall+half)
 		tall += pitch + it.textExtra()
 	}
-	tall += cardPad
 	w = math.Min(w, most) + 2*cardPad
+	if r.edit != nil {
+		c.field = tall + 6
+		tall = c.field + r.fieldTall(w-2*cardPad)
+	}
+	tall += cardPad
 	c.x0 = math.Max(marginLeft, math.Min(st.x-w/2, right-w))
 	c.x1 = c.x0 + w
 	// Under the step, or over it when that's past the end of the list.
@@ -85,6 +114,9 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 		c.y0 = over
 	}
 	c.y1 = c.y0 + tall
+	if c.field > 0 {
+		c.field += c.y0
+	}
 	for i := range c.rows {
 		c.rows[i] += c.y0
 		c.items[i].in = c.x0 + cardPad - marginLeft - indent
@@ -98,6 +130,9 @@ func (r *renderer) drawCard(img *image.RGBA, c card, dy float64) {
 	fill.A = 255
 	r.fillRoundRect(img, c.x0, c.y0+dy, c.x1, c.y1+dy, 9, fill)
 	r.fillRing(img, roundRect(c.x0, c.y0+dy, c.x1, c.y1+dy, 9), roundRect(c.x0+1.8, c.y0+dy+1.8, c.x1-1.8, c.y1+dy-1.8, 7.2), r.pal.accent)
+	for i, line := range c.title {
+		r.text(img, line, c.x0+cardPad, c.y0+dy+cardPad+lineH/2-2+float64(i)*lineH+baselineOffset, true, r.pal.title, 0)
+	}
 	for i := range c.items {
 		it, left, right, cy := &c.items[i], c.x0+cardPad, c.x1-cardPad, c.rows[i]+dy
 		switch it.kind {
@@ -113,7 +148,14 @@ func (r *renderer) drawCard(img *image.RGBA, c card, dy float64) {
 			r.item(img, it, left, right, cy, nil)
 		}
 	}
-	r.hint(img, "enter: close", (c.x0+c.x1)/2, c.y1+dy+2)
+	say := "enter: close"
+	if c.field > 0 {
+		r.drawField(img, c.x0+cardPad, c.x1-cardPad, c.field+dy)
+		say = "enter: save, esc: cancel"
+	} else if c.notable {
+		say = "c: comment, enter: close"
+	}
+	r.hint(img, say, (c.x0+c.x1)/2, c.y1+dy+2)
 }
 
 // covers says whether a point is on the card, or within near of it.

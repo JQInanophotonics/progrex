@@ -348,6 +348,7 @@ type stop struct {
 	mid  float64 // the middle of a step's chart
 	// A block of the plan's text.
 	block *block
+	quote string // only these words of it, when that's what is selected
 }
 
 // stops are what can be selected, from top to bottom and left to right.

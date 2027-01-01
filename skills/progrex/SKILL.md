@@ -55,7 +55,8 @@ If the user wants to look at the plan before you start, link the plan, `set` the
 todo with every item pending (`- [ ]`), don't call `progrex step`, and run
 `progrex show`. Then say the plan is ready in the pane, and stop.
 
-The user comments on the plan's text and the graph in the pane, and clicks
+The user comments in the pane on words of the plan and on steps of the graph,
+where they also see each step's todo, so give every step one. Then they click
 Approve or Request changes. Their decision arrives as a message that starts with
 "I reviewed the plan in progrex", with their notes.
 
@@ -215,7 +216,7 @@ everything changed in the repo, not only your edits.
 Click a title to fold or unfold that section in place; the changed files start
 folded, and so do the plan's text (once it's approved or under way) and the parts of the todo when there's a graph.
 `c` comments on the selected step.
-Click a step of the graph to see its todo and its loop's rounds. Click a changed file to see its diff in leaf, and `q` there
+Click a step of the graph to see its todo and its loop's rounds, and to comment on it. Click a changed file to see its diff in leaf, and `q` there
 comes back. The keys are Neovim's: `]]` and `[[` go to the next and previous
 section, `j` / `k` also stop at each step, part and file, `h` / `l` go to the step
 beside, `za` / `zo` / `zc` / `zR` / `zM` fold,
