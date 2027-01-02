@@ -315,7 +315,7 @@ func followOffset(l *List, viewH float64) (offset, maxOffset float64) {
 	}
 	if focus < 0 {
 		for _, rw := range rows {
-			if rw.kind == rowItem && rw.item.Status != StatusDone && rw.item.kind == kindTask {
+			if rw.kind == rowItem && rw.item.Status != StatusDone && rw.item.kind == kindTask && !rw.item.Note {
 				focus = rw.center
 				break
 			}
@@ -457,14 +457,17 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64) 
 }
 
 func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, marks []span) {
+	left += nestedBy(it.Depth, it.room)
 	bx, by := left+boxCenter-boxSize/2, cy-boxSize/2
 	box := roundRect(bx, by, bx+boxSize, by+boxSize, boxRadius)
 	hole := roundRect(bx+boxStroke, by+boxStroke, bx+boxSize-boxStroke, by+boxSize-boxStroke, boxRadius-boxStroke)
-	switch it.Status {
-	case StatusDone:
+	switch {
+	case it.Note:
+		r.fillCircle(img, left+boxCenter, cy, 1.9, r.gray(0.5))
+	case it.Status == StatusDone:
 		r.fillRoundRect(img, bx, by, bx+boxSize, by+boxSize, boxRadius, r.solid(r.pal.good(), 0.18))
 		r.checkmark(img, bx, by)
-	case StatusActive:
+	case it.Status == StatusActive:
 		r.glow(img, itemGlow(left, cy), glowEdge)
 		r.fillRoundRect(img, bx, by, bx+boxSize, by+boxSize, boxRadius, r.pal.accent)
 	default:
@@ -472,10 +475,12 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
 	}
 
 	col := r.pal.text
-	switch it.Status {
-	case StatusDone:
+	switch {
+	case it.Note:
+		col = r.gray(0.7)
+	case it.Status == StatusDone:
 		col = r.pal.doneText
-	case StatusActive:
+	case it.Status == StatusActive:
 		col = r.pal.ink()
 	}
 	tx := left + textX

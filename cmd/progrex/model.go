@@ -27,6 +27,8 @@ type Item struct {
 	Text   string `json:"text"`
 	Status Status `json:"status"`
 	Edges  []Edge `json:"edges,omitempty"` // extra arrows, in a graph
+	Depth  int    `json:"depth,omitempty"` // how many items it's inside of
+	Note   bool   `json:"note,omitempty"`  // a detail of the one it's in, with nothing to check off
 
 	// lines are where Text's wrapped lines start, as byte offsets, for the
 	// width the list was last wrapped at (see renderer.wrapList); nil is
@@ -37,6 +39,7 @@ type Item struct {
 	kind    itemKind
 	pad     float64  // more (or less) room than a task's row
 	in      float64  // how much further in than its section's items
+	room    float64  // how wide its text could be if it weren't inside another
 	num     int      // a round's number
 	right   string   // a round's result, or the plan's name
 	verdict string   // a word for how the round went
@@ -104,11 +107,12 @@ func (g *Group) progress() float64 {
 	if g.Progress != nil {
 		return clamp01(*g.Progress)
 	}
-	if len(g.Items) == 0 {
-		return 0
-	}
-	done := 0.0
+	done, n := 0.0, 0
 	for _, it := range g.Items {
+		if it.Note {
+			continue
+		}
+		n++
 		switch it.Status {
 		case StatusDone:
 			done++
@@ -116,7 +120,10 @@ func (g *Group) progress() float64 {
 			done += 0.5
 		}
 	}
-	return done / float64(len(g.Items))
+	if n == 0 {
+		return 0
+	}
+	return done / float64(n)
 }
 
 func clamp01(v float64) float64 {
@@ -261,6 +268,14 @@ func (l *List) normalize() {
 		for ii := range g.Items {
 			it := &g.Items[ii]
 			it.Text = plain(it.Text)
+			if ii == 0 || it.Depth < 0 {
+				it.Depth = 0
+			} else {
+				it.Depth = min(it.Depth, g.Items[ii-1].Depth+1)
+			}
+			if it.Note = it.Note && it.Depth > 0; it.Note {
+				it.Status = StatusPending
+			}
 			if it.ID == 0 {
 				it.ID = l.NextID
 				l.NextID++
@@ -289,12 +304,25 @@ func (l *List) find(id int) *Item {
 	return nil
 }
 
+// task is an item that can be checked off.
+func (l *List) task(id int) (*Item, error) {
+	it := l.find(id)
+	if it == nil {
+		return nil, fmt.Errorf("no item %d", id)
+	}
+	if it.Note {
+		return nil, fmt.Errorf("item %d is a note, with nothing to check off", id)
+	}
+	return it, nil
+}
+
+// remove deletes an item and what's inside it.
 func (l *List) remove(id int) bool {
 	for gi := range l.Groups {
 		items := l.Groups[gi].Items
 		for ii := range items {
 			if items[ii].ID == id {
-				l.Groups[gi].Items = append(items[:ii], items[ii+1:]...)
+				l.Groups[gi].Items = append(items[:ii], items[ii+1+subs(items, ii):]...)
 				return true
 			}
 		}
@@ -340,14 +368,16 @@ var (
 //	- [x] done item
 //
 // A heading can end with {step ID}, and then {loop ...}.
-// Indented lines under an item are skipped.
+// An item further in than the one above it is inside that one. There, a bullet
+// with no box is a note. Other indented lines under an item are skipped.
 func parseMarkdown(src string) (*List, error) {
 	l := &List{NextID: 1}
 	var cur *Group
 	var last *Item
+	var nest nesting
 	for n, line := range strings.Split(src, "\n") {
 		trimmed := strings.TrimSpace(line)
-		indented := len(line) > 0 && (line[0] == ' ' || line[0] == '\t')
+		indented := isIndented(line)
 		switch {
 		case trimmed == "":
 			continue
@@ -366,11 +396,12 @@ func parseMarkdown(src string) (*List, error) {
 				g.Loop.Max, _ = strconv.Atoi(m[2])
 			}
 			l.Groups = append(l.Groups, g)
-			cur, last = &l.Groups[len(l.Groups)-1], nil
-		case indented && last != nil:
-			continue // detail under an item isn't kept
+			cur, last, nest = &l.Groups[len(l.Groups)-1], nil, nil
+		case indented && last != nil && !bulletRE.MatchString(trimmed) && !olRE.MatchString(trimmed):
+			continue // other text under an item isn't kept
 		default:
-			text, status := "", StatusPending
+			depth := nest.at(line)
+			text, status, isNote := "", StatusPending, false
 			if m := itemRE.FindStringSubmatch(trimmed); m != nil {
 				text = m[2]
 				switch strings.ToLower(m[1]) {
@@ -380,7 +411,9 @@ func parseMarkdown(src string) (*List, error) {
 					status = StatusActive
 				}
 			} else if m := bulletRE.FindStringSubmatch(trimmed); m != nil {
-				text = m[1]
+				text, isNote = m[1], depth > 0
+			} else if depth > 0 && olRE.MatchString(trimmed) {
+				text, isNote = trimmed, true
 			} else {
 				return nil, fmt.Errorf("line %d: expected \"# Group\" or \"- [ ] item\", got %q", n+1, line)
 			}
@@ -393,7 +426,7 @@ func parseMarkdown(src string) (*List, error) {
 				id, _ = strconv.Atoi(m[1])
 				text = strings.TrimSpace(idRE.ReplaceAllString(text, ""))
 			}
-			cur.Items = append(cur.Items, Item{ID: id, Text: text, Status: status})
+			cur.Items = append(cur.Items, Item{ID: id, Text: text, Status: status, Depth: depth, Note: isNote})
 			last = &cur.Items[len(cur.Items)-1]
 		}
 	}
@@ -434,7 +467,12 @@ func (l *List) markdown(withIDs bool) string {
 			case StatusDone:
 				mark = "x"
 			}
-			fmt.Fprintf(&b, "- [%s] %s", mark, it.Text)
+			b.WriteString(strings.Repeat("  ", it.Depth))
+			if it.Note {
+				fmt.Fprintf(&b, "- %s", it.Text)
+			} else {
+				fmt.Fprintf(&b, "- [%s] %s", mark, it.Text)
+			}
 			if withIDs {
 				fmt.Fprintf(&b, " {#%d}", it.ID)
 			}

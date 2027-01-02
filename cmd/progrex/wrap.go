@@ -35,7 +35,8 @@ func (r *renderer) wrapList(l *List, right float64) bool {
 			case kindPlan:
 				it.tall = r.drawPlan(nil, it.blocks, 0, 0, right-marginLeft-indent) + 6
 			default:
-				it.lines = r.wrapText(it.Text, wrapWidth(right-it.in), true)
+				it.room = wrapWidth(right - it.in)
+				it.lines = r.wrapText(it.Text, it.room-nestedBy(it.Depth, it.room), true)
 			}
 		}
 	}

@@ -91,11 +91,31 @@ func (g *Group) flow() *flow {
 		f.round = g.Loop.of()
 	}
 	at := map[int]int{}
-	for i, it := range g.Items {
+	var items []Item // those that are steps; what's inside one opens on its card
+	for i := 0; i < len(g.Items); i++ {
+		it, in := g.Items[i], subs(g.Items, i)
+		if openSubs(g.Items, i) && slices.ContainsFunc(g.Items[i+1:i+1+in], func(s Item) bool { return s.Status == StatusActive }) {
+			it.Status = StatusActive
+		}
+		items = append(items, it)
+		i += in
+	}
+	for i, it := range items {
 		at[it.ID] = i
 		n := &flowNode{id: fmt.Sprint(it.ID), text: it.Text, state: it.Status}
 		if strings.HasSuffix(it.Text, "?") {
 			n.shape = shapeDiamond
+		}
+		k := slices.IndexFunc(g.Items, func(o Item) bool { return o.ID == it.ID })
+		if in := subs(g.Items, k); in > 0 {
+			n.tasks = slices.Clone(g.Items[k+1 : k+1+in])
+			for j := range n.tasks {
+				n.tasks[j].Depth--
+			}
+			n.hint = "enter: details"
+			if t := (&Group{Items: n.tasks}).count(); t != "0 of 0" {
+				n.hint = "enter: " + t + " done"
+			}
 		}
 		f.nodes = append(f.nodes, n)
 		if i > 0 {
@@ -103,7 +123,7 @@ func (g *Group) flow() *flow {
 		}
 	}
 	back := false
-	for i, it := range g.Items {
+	for i, it := range items {
 		for _, e := range it.Edges {
 			if to, ok := at[e.To]; ok {
 				f.edges = append(f.edges, &flowEdge{from: i, to: to, label: e.Label})
@@ -111,7 +131,7 @@ func (g *Group) flow() *flow {
 			}
 		}
 	}
-	if n := len(g.Items); g.Loop != nil && !back && n > 0 {
+	if n := len(items); g.Loop != nil && !back && n > 0 {
 		e := &flowEdge{from: n - 1, to: 0}
 		if n > 1 {
 			e.label = "next round"

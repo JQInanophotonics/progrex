@@ -88,6 +88,7 @@ const (
 type block struct {
 	kind  blockKind
 	mark  string // a list item's number or bullet
+	depth int    // how many lists that item's is inside of
 	runs  []textRun
 	table [][][]textRun
 	flow  *flow
@@ -132,9 +133,13 @@ var (
 func parsePlan(src string) (title string, out []block) {
 	lines := strings.Split(src, "\n")
 	open := false // the last block is a paragraph or item that can go on
+	var nest nesting
 	for i := 0; i < len(lines); i++ {
 		t := strings.TrimSpace(lines[i])
 		had, at := len(out), i+1
+		if t != "" && !open && !isIndented(lines[i]) && !olRE.MatchString(t) && !ulRE.MatchString(t) {
+			nest = nil // this ends the list
+		}
 		switch {
 		case t == "":
 			open = false
@@ -183,9 +188,9 @@ func parsePlan(src string) (title string, out []block) {
 			open = false
 		case olRE.MatchString(t):
 			m := olRE.FindStringSubmatch(t)
-			out, open = append(out, block{kind: blockItem, mark: m[1], runs: inline(m[2])}), true
+			out, open = append(out, block{kind: blockItem, mark: m[1], depth: nest.at(lines[i]), runs: inline(m[2])}), true
 		case ulRE.MatchString(t):
-			out, open = append(out, block{kind: blockItem, mark: "•", runs: inline(ulRE.FindStringSubmatch(t)[1])}), true
+			out, open = append(out, block{kind: blockItem, mark: "•", depth: nest.at(lines[i]), runs: inline(ulRE.FindStringSubmatch(t)[1])}), true
 		case open:
 			b := &out[len(out)-1]
 			b.src = append(b.src, srcLine{count(b.runs), i + 1})
@@ -297,11 +302,12 @@ func (r *renderer) drawPlan(img *image.RGBA, blocks []block, x, y, w float64) fl
 			n := r.flowText(img, b.runs, x, y+bodyLine/2, w, bodySize, body)
 			y += float64(n) * bodyLine
 		case blockItem:
+			in := nestedBy(b.depth, w)
 			if img != nil {
 				mw := r.widthAt(b.mark, bodySize, weightRegular)
-				r.str(img, b.mark, x+11-mw, y+bodyLine/2+4.7, bodySize, weightRegular, r.gray(0.5))
+				r.str(img, b.mark, x+in+11-mw, y+bodyLine/2+4.7, bodySize, weightRegular, r.gray(0.5))
 			}
-			n := r.flowText(img, b.runs, x+22, y+bodyLine/2, w-22, bodySize, body)
+			n := r.flowText(img, b.runs, x+in+22, y+bodyLine/2, w-in-22, bodySize, body)
 			y += float64(n) * bodyLine
 		case blockTable:
 			y += r.planTable(img, b.table, x, y, w, body)

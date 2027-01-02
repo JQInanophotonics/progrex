@@ -94,7 +94,7 @@ Settings: $PROGREX_FONT and $PROGREX_FONT_BOLD (font files), $PROGREX_SCALE, $XD
 show passes them to the viewer pane.
 `
 
-var version = "0.1.9"
+var version = "0.1.10"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -253,9 +253,9 @@ func run(args []string) error {
 		}
 		return mutate(func(l *List) error {
 			for _, n := range ns {
-				it := l.find(n)
-				if it == nil {
-					return fmt.Errorf("no item %d", n)
+				it, err := l.task(n)
+				if err != nil {
+					return err
 				}
 				it.Status = st
 			}
@@ -557,6 +557,9 @@ func run(args []string) error {
 			if l.find(to[0]) == nil {
 				return fmt.Errorf("no item %d", to[0])
 			}
+			if it.Depth > 0 || l.find(to[0]).Depth > 0 {
+				return errors.New("an arrow goes between items that aren't inside another")
+			}
 			it.Edges = append(it.Edges, Edge{To: to[0], Label: strings.Join(args[2:], " ")})
 			return nil
 		})
@@ -778,8 +781,8 @@ func run(args []string) error {
 		}
 		return mutate(func(l *List) error {
 			for _, n := range ns {
-				if l.find(n) == nil {
-					return fmt.Errorf("no item %d", n)
+				if _, err := l.task(n); err != nil {
+					return err
 				}
 			}
 			if !*also {
@@ -819,12 +822,15 @@ func run(args []string) error {
 				for ii := range l.Groups[gi].Items {
 					if it := &l.Groups[gi].Items[ii]; it.Status == StatusActive {
 						it.Status = StatusDone
+						if openSubs(l.Groups[gi].Items, ii) {
+							it.Status = StatusPending // what's inside it comes first
+						}
 					}
 				}
 			}
 			for gi := range l.Groups {
 				for ii := range l.Groups[gi].Items {
-					if it := &l.Groups[gi].Items[ii]; it.Status == StatusPending && started == nil {
+					if it := &l.Groups[gi].Items[ii]; it.Status == StatusPending && !it.Note && started == nil && !openSubs(l.Groups[gi].Items, ii) {
 						it.Status = StatusActive
 						started = it
 					}
@@ -868,9 +874,12 @@ func run(args []string) error {
 		}
 		return mutate(func(l *List) error {
 			for _, n := range ns {
-				if !l.remove(n) {
+				if l.find(n) == nil {
 					return fmt.Errorf("no item %d", n)
 				}
+			}
+			for _, n := range ns {
+				l.remove(n) // or it went with the one it was in
 			}
 			return nil
 		})

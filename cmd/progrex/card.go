@@ -93,6 +93,9 @@ func (r *renderer) openCard(l *List, right, height float64) (c card, ok bool) {
 					pitch, half = 18, 9
 				}
 			}
+			if it.room = most - around; it.kind == kindTask {
+				around += nestedBy(it.Depth, it.room)
+			}
 			it.lines = r.wrapText(it.Text, most-around, true)
 			lines, _ := itemLines(it)
 			for _, line := range lines {

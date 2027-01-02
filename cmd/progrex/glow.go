@@ -133,7 +133,7 @@ func (r *renderer) stepDots(n *flowNode) (dx, dy float64) {
 // wrapping leaves room for.
 func (r *renderer) itemDots(it *Item) float64 {
 	lines, _ := itemLines(it)
-	return marginLeft + indent + it.in + textX + r.textWidth(lines[len(lines)-1], true, 0) + dotsGap
+	return marginLeft + indent + it.in + nestedBy(it.Depth, it.room) + textX + r.textWidth(lines[len(lines)-1], true, 0) + dotsGap
 }
 
 // stepGlow is the glow of a running step with its center at (cx, cy).

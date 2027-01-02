@@ -117,13 +117,17 @@ func (g *Group) count() string {
 	if len(g.Items) == 0 {
 		return ""
 	}
-	done := 0
+	done, n := 0, 0
 	for i := range g.Items {
+		if g.Items[i].Note {
+			continue
+		}
+		n++
 		if g.Items[i].Status == StatusDone {
 			done++
 		}
 	}
-	return fmt.Sprintf("%d of %d", done, len(g.Items))
+	return fmt.Sprintf("%d of %d", done, n)
 }
 
 // withExtras is l as the viewer shows it, without what's inside folded

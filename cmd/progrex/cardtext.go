@@ -49,7 +49,7 @@ func (r *renderer) cardDoc(c card) planDoc {
 	for i := range c.items {
 		if it := &c.items[i]; it.kind == kindTask {
 			lines, _ := itemLines(it)
-			add(it, lines, c.x0+cardPad+textX, c.rows[i], it.Status == StatusActive)
+			add(it, lines, c.x0+cardPad+nestedBy(it.Depth, it.room)+textX, c.rows[i], it.Status == StatusActive)
 		}
 	}
 	return docOf(all)
